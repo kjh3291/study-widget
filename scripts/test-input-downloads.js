@@ -28,6 +28,7 @@ const context = { checkMaterial: (n, b) => (strictCheck ? realCheck.checkMateria
   wasDeletedFile: require('../deleted-files').wasDeletedFile, preserveMaterial, ...require('../material-dedupe'), fs, path, STUDECK_DIR: () => root, materialTarget: (course, kind) => require('../material-folders').resolveTarget(cfg, course, kind, root, s => s), MATERIAL_BACKUP_DIR: () => path.join(root, '.userData-backups'), safeName: s => s, sha1: hash, fetchMaterialBytes: async () => ({ body, filename: 'assignment.pdf' }) };
 vm.createContext(context);
 vm.runInContext(source.slice(source.indexOf('async function downloadMaterial('), source.indexOf("ipcMain.handle('lms-download'")), context);
+vm.runInContext(source.slice(source.indexOf('async function downloadBatch('), source.indexOf('const CAT_DIR')), context);
 (async () => {
   const first = await context.downloadMaterial('url1', 'Course', '', { kind: 'assign', mode: 'new' });
   assert.equal(first.ok, true);
@@ -145,16 +146,24 @@ vm.runInContext(source.slice(source.indexOf('async function downloadMaterial('),
   const html = await context.downloadMaterial('chk2', 'Check', '', { mode: 'new' });
   assert.equal(html.ok, false); assert.match(html.error, /html/);
   // 교수님이 pptx를 pdf로 바꿔 올림: 기존 pptx를 덮어쓰지 않고 새 이름으로
-  fetchName = 'week1.pptx'; body = Buffer.from([0x50, 0x4b, 0x03, 0x04, 1, 2, 3]);
+  fetchName = 'week1.pptx'; body = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.from('ppt/slides/slide1.xml')]);
   const ppt = await context.downloadMaterial('chk3', 'Check', '', { mode: 'new' });
   fetchName = 'week1.pdf'; body = Buffer.from('%PDF-1.7 converted');
   const pdf = await context.downloadMaterial('chk3', 'Check', '', { mode: 'recheck', dest: ppt.path });
   assert.equal(pdf.ok, true); assert.notEqual(pdf.path, ppt.path); assert.equal(path.extname(pdf.path), '.pdf');
-  assert.deepEqual(fs.readFileSync(ppt.path), Buffer.from([0x50, 0x4b, 0x03, 0x04, 1, 2, 3]), 'pptx는 그대로');
+  assert.equal(fs.readFileSync(ppt.path, 'latin1').slice(4), 'ppt/slides/slide1.xml', 'pptx는 그대로');
   assert.equal(fs.readdirSync(path.dirname(good.path)).some(n => n.endsWith('.studeck-part')), false, '임시 파일이 남지 않음');
+  // 한 묶음 안의 새 자료 둘이 같은 이름·다른 내용: 뒤 항목이 앞 항목 파일을 덮어쓰지 않고 ' (2)'로
+  const bodies = { n1: Buffer.from('%PDF-1.7 week9 section A'), n2: Buffer.from('%PDF-1.7 week9 section B') };
+  context.fetchMaterialBytes = async (u) => ({ body: bodies[u], filename: 'week9.pdf' });
+  const [n1, n2] = await context.downloadBatch([{ url: 'n1', course: 'Batch', title: '', kind: 'material', mode: 'new', avoid: [] },
+    { url: 'n2', course: 'Batch', title: '', kind: 'material', mode: 'new', avoid: [] }]);
+  assert.notEqual(n1.path, n2.path, '같은 경로로 기록되지 않음');
+  assert.equal(fs.readFileSync(n1.path, 'utf8'), '%PDF-1.7 week9 section A', '앞 항목 파일이 그대로');
+  assert.equal(fs.readFileSync(n2.path, 'utf8'), '%PDF-1.7 week9 section B');
   strictCheck = false;
   console.log('PASS: IME Enter adds once; same-name resubmission replaces with backup; same-name lecture files from different LMS items saved separately; every refresh checks assignments');
   console.log('PASS: 수업자료 중복 저장 방지 — 같은 내용이면 사본을 만들지 않음, 같이 쓰는 파일은 덮어쓰지 않음, 과목 폴더 안에서 옮긴 파일은 따라감');
   console.log('PASS: 사용자가 고른 저장 위치 — 그 폴더에 받기, 지운 파일 다시 안 받기, 이전 판은 기기 백업');
-  console.log('PASS: 받은 내용 검사 — 다른 형식이 섞이거나 LMS 오류 페이지면 저장 안 함(기존 파일 유지), 확장자가 바뀌면 새 이름으로');
+  console.log('PASS: 받은 내용 검사 — 다른 형식이 섞이거나 LMS 오류 페이지면 저장 안 함(기존 파일 유지), 확장자가 바뀌면 새 이름으로, 한 묶음의 같은 이름 새 자료는 서로 덮어쓰지 않음');
 })().finally(() => fs.rmSync(root, { recursive: true, force: true })).catch(e => { console.error(e); process.exitCode = 1; });

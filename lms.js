@@ -525,10 +525,15 @@ function downloadToTempOnce(url) {
     const os = require('os');
     const ses = lmsSession();
     ensureDlGuard(ses);
-    let settled = false, downloading = false, win = null, wcId = null;
+    let settled = false, downloading = false, win = null, wcId = null, accepted = null, tmpPath = '';
     const finish = (r) => {
       if (settled) return; settled = true;
       try { ses.removeListener('will-download', onWill); } catch (e) {}
+      // 실패·시간 초과로 끝나면 받던 다운로드를 취소하고 임시 파일을 지운다(늦게 끝나 다음 항목과 섞이지 않게)
+      if (!r.ok) {
+        try { if (accepted && accepted.getState && accepted.getState() === 'progressing') accepted.cancel(); } catch (e) {}
+        if (tmpPath) { try { require('fs').unlinkSync(tmpPath); } catch (e) {} }
+      }
       if (wcId != null) { dlWindows.set(wcId, 'done'); setTimeout(() => dlWindows.delete(wcId), 10 * 60 * 1000); }
       try { if (win && !win.isDestroyed()) win.destroy(); } catch (e) {}
       resolve(r);
@@ -537,10 +542,13 @@ function downloadToTempOnce(url) {
       // 이 숨은 창에서 시작된 다운로드만 받는다(사용자가 LMS 창에서 직접 받는 파일·다른 항목의 늦은 다운로드 제외)
       let id = null; try { id = wc ? wc.id : null; } catch (e) {}
       if (id !== wcId || settled) return;
-      downloading = true;
+      // 한 요청은 다운로드 하나만: 같은 창에서 또 시작된 다운로드는 취소
+      if (accepted) { try { event.preventDefault(); item.cancel(); } catch (e) {} return; }
+      accepted = item; downloading = true;
       try {
         const name = (item.getFilename() || 'file').replace(/[\\/:*?"<>|]/g, ' ').replace(/\s+/g, ' ').trim() || 'file';
         const tmp = path.join(os.tmpdir(), `studeck-${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${name}`);
+        tmpPath = tmp;
         item.setSavePath(tmp);
         item.once('done', (e, state) => finish({ ok: state === 'completed', path: tmp, filename: name }));
       } catch (e) { finish({ ok: false, error: String(e && e.message || e) }); }
@@ -551,6 +559,8 @@ function downloadToTempOnce(url) {
     win.webContents.on('did-finish-load', () => setTimeout(() => { if (!downloading) finish({ ok: false, error: 'no-download' }); }, 2500));
     win.loadURL(url).catch(() => {});
     setTimeout(() => { if (!downloading) finish({ ok: false, error: 'timeout' }); }, 30000);
+    // 시작은 했는데 끝나지 않는 다운로드도 3분이면 취소(줄이 막혀 다음 항목이 영영 못 받는 일 방지)
+    setTimeout(() => finish({ ok: false, error: 'stalled' }), 180000);
   });
 }
 

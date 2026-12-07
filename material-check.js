@@ -28,13 +28,35 @@ function detect(body) {
   return 'other';
 }
 
+// 같은 컨테이너(ZIP·OLE) 안에서 문서 종류까지 확인: ZIP 항목 이름은 압축되지 않고 그대로 들어 있어서 찾을 수 있다.
+// (pptx 자리에 xlsx가, hwp 자리에 doc이 들어오는 것도 거른다)
+const INNER = {
+  '.pptx': ['ppt/'], '.docx': ['word/'], '.xlsx': ['xl/'],
+  '.hwpx': ['application/hwp+zip', 'Contents/'],
+  '.hwp': ['HWP Document File'],   // HWP 5 FileHeader 스트림의 서명
+};
+// LMS 로그인·오류·강좌 화면(파일 대신 돌아온 페이지)인지
+function looksLikeLmsPage(body) {
+  const t = body.subarray(0, 200000).toString('utf8').toLowerCase();
+  return /type=["']?password|login\/index\.php|name=["']?logintoken|coursemos|moodle|class=["'][^"']*errorbox/.test(t);
+}
+const has = (body, s) => body.indexOf(Buffer.from(s, 'latin1')) !== -1;
+
 // → { ok: true, kind } | { ok: false, reason: 'empty'|'html'|'mismatch', kind, expected }
 function checkMaterial(filename, body) {
   const kind = detect(body);
   if (kind === 'empty') return { ok: false, reason: 'empty', kind };
-  if (kind === 'html') return { ok: false, reason: 'html', kind };
-  const expected = EXPECT[path.extname(String(filename || '')).toLowerCase()];
+  const ext = path.extname(String(filename || '')).toLowerCase();
+  if (kind === 'html') {
+    // 교수님이 올린 .html 자료(시각화 데모 등)는 받는다. 다른 확장자 자리의 HTML이나 로그인·오류 페이지는 거부
+    if ((ext === '.html' || ext === '.htm') && !looksLikeLmsPage(body)) return { ok: true, kind };
+    return { ok: false, reason: 'html', kind };
+  }
+  const expected = EXPECT[ext];
   if (expected && expected !== kind) return { ok: false, reason: 'mismatch', kind, expected };
+  if (expected === 'json') { try { JSON.parse(body.toString('utf8')); } catch (e) { return { ok: false, reason: 'mismatch', kind, expected }; } }
+  const inner = INNER[ext];
+  if (inner && !inner.some((s) => has(body, s))) return { ok: false, reason: 'mismatch', kind, expected: ext.slice(1) };
   return { ok: true, kind };
 }
 

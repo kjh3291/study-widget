@@ -412,11 +412,25 @@ async function downloadMaterial(url, course, title, opts) {
     return result(dest, { changed: existed });
   } catch (e) { return { url, ok: false, error: String(e && e.message || e) }; }
 }
+// 실험실은 LMS 수업자료·과제를 기본으로 받지 않는다(운영 앱과 같은 자료가 두 벌 쌓이지 않게, 디스크 절약).
+// 다운로드를 시험할 때만 userData에 'lab-save-materials.on' 파일을 만들어 켜고, 끝나면 지운다.
+const LAB_SAVE_FLAG = () => path.join(app.getPath('userData'), 'lab-save-materials.on');
 ipcMain.handle('lms-download', async (_e, items) => {
-  const out = [];
-  for (const it of (items || [])) out.push(await downloadMaterial(it.url, it.course, it.title, { mode: it.mode, dest: it.dest, prevSig: it.sig, kind: it.kind, avoid: it.avoid, shared: it.shared }));
-  return out;
+  if (IS_LAB && !fs.existsSync(LAB_SAVE_FLAG())) return (items || []).map((it) => ({ url: it.url, ok: false, error: 'lab-off' }));
+  return downloadBatch(items);
 });
+async function downloadBatch(items) {
+  const out = [], savedNow = [];
+  for (const it of (items || [])) {
+    // 이번 묶음에서 앞 항목이 이미 쓴 경로도 피한다(같은 과목·같은 이름의 새 자료 둘이 서로 덮어쓰지 않게).
+    // avoid는 화면이 다운로드 전에 계산하므로 이번 묶음에서 새로 생긴 파일은 들어 있지 않다
+    const avoid = it.kind === 'assign' ? it.avoid : [...(it.avoid || []), ...savedNow.filter((p) => p !== it.dest)];
+    const r = await downloadMaterial(it.url, it.course, it.title, { mode: it.mode, dest: it.dest, prevSig: it.sig, kind: it.kind, avoid, shared: it.shared });
+    if (r && r.ok && r.path) savedNow.push(r.path);
+    out.push(r);
+  }
+  return out;
+}
 const CAT_DIR = { materials: '수업자료', aux: '보조자료', assignment: '과제' };
 ipcMain.handle('open-studeck-folder', (_e, { kind, course } = {}) => {
   try {

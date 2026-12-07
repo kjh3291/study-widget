@@ -42,6 +42,8 @@ vm.runInContext(code, ctx);
   assert.equal(foreign.cancelled, false);
   const own = startDownload(w1.webContents, 'lecture-a.pdf');
   assert.ok(own.savePath.endsWith('lecture-a.pdf'));
+  const second = startDownload(w1.webContents, 'extra.zip');
+  assert.equal(second.cancelled, true, '한 요청은 다운로드 하나만 — 같은 창의 두 번째 다운로드는 취소');
   own.emit('done', {}, 'completed');
   const r1 = await p1;
   assert.equal(r1.ok, true); assert.equal(r1.filename, 'lecture-a.pdf');
