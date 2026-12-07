@@ -86,8 +86,24 @@ function freeNowMembers(members, now, o) {
     .filter((m) => m.free).sort((a, b) => b.until - a.until);
 }
 
+// 수업 시작 알림: 지금(한국 시간)부터 leadMin분 안에 시작하는 수업. key는 하루 한 번만 알리기 위한 표시.
+// semesterStart('YYYY-MM-DD')가 있으면 개강일부터 16주(시험 포함) 안에서만 — 방학에는 알리지 않는다.
+function upcomingClasses(timetable, now = Date.now(), leadMin = 10, semesterStart = '') {
+  if (semesterStart && /^\d{4}-\d{2}-\d{2}$/.test(semesterStart)) {
+    const s = Date.parse(semesterStart + 'T00:00:00+09:00');
+    if (now < s || now > s + 16 * 7 * 86400e3) return [];
+  }
+  const { day, min } = kstNow(now), date = new Date(now + 9 * 3600e3).toISOString().slice(0, 10), out = [];
+  for (const c of timetable || []) for (const t of (c && c.times) || []) {
+    const start = Number(t.start) * 5;
+    if (Number(t.day) !== day || !(start - min > 0 && start - min <= leadMin)) continue;
+    out.push({ name: c.name, place: t.place || '', start, inMin: start - min, key: `cls:${date}:${day}:${start}:${c.name}` });
+  }
+  return out.sort((a, b) => a.start - b.start);
+}
+
 const label = (b) => `${DAYS[b.day]} ${hm(b.start)}–${hm(b.end)}`;
-const api = { DEFAULTS, busyByDay, hasClasses, freeBlocks, intersect, commonFree, matchMembers, freeNow, freeNowMembers, label, hm };
+const api = { DEFAULTS, busyByDay, hasClasses, freeBlocks, intersect, commonFree, matchMembers, freeNow, freeNowMembers, upcomingClasses, label, hm };
 if (typeof module !== 'undefined') module.exports = api;
 if (typeof window !== 'undefined') window.FreeTime = api;
 })();

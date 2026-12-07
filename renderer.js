@@ -44,7 +44,7 @@ const state = {
   grades: { terms: {} },  // 학점 계산기: 학기별 과목·학점·성적(gpa.js) — 학점은 LMS 강의계획서에서 자동, 성적은 직접 입력
   noticeTodo: { off: {}, known: {}, seen: [] },  // 과목별 공지 → 할 일 (off: 안 받을 과목, known: 기준선 잡은 과목, seen: 처리한 공지 id)
   starredLms: [],  // 별표한 LMS 과제 id
-  notifyPrefs: { morningHour: 8, deadlineAlerts: true },
+  notifyPrefs: { morningHour: 8, deadlineAlerts: true, classAlerts: true },
   expandedTodos: {},  // 서브태스크 펼침 상태 (인메모리)
   todoSearch: '',     // 검색어
   mini: false,        // 미니 모드
@@ -336,6 +336,7 @@ function applySharedState(remote) {
   $('inp-focus-goal').value = state.focusGoalMin / 60;
   $('inp-morning').value = String(state.notifyPrefs.morningHour).padStart(2, '0') + ':00';
   $('inp-deadline').checked = state.notifyPrefs.deadlineAlerts !== false;
+  $('inp-classalert').checked = state.notifyPrefs.classAlerts !== false;
   $('inp-rollover').checked = state.rolloverOverdue;
   $('inp-lms-auto').checked = state.lmsAuto;
   $('inp-autodl').checked = state.autoDownload;
@@ -1689,6 +1690,13 @@ function checkNotifications() {
       window.api.notify('일정 알림', `${ev.title} — ${d === 0 ? '오늘' : 'D-' + d}`); markFired(key);
     }
   });
+  // 수업 시작 10분 전 알림(시간표 기준, 개강일을 넣었으면 학기 중에만)
+  if (state.notifyPrefs.classAlerts !== false && window.FreeTime) {
+    window.FreeTime.upcomingClasses(state.timetableFull, Date.now(), 10, (state.attendance && state.attendance.semesterStart) || '').forEach((c) => {
+      if (fired(c.key)) return;
+      window.api.notify(`${c.inMin}분 뒤 수업`, `${c.name}${c.place ? ' · ' + c.place : ''}`); markFired(c.key);
+    });
+  }
   if (state.notifyPrefs.deadlineAlerts === false) return;
   activeItems().filter((i) => !i.done && i.due).forEach((it) => {
     const d = daysUntil(it.due);
@@ -2203,6 +2211,7 @@ async function loadLmsRemember() { try { if (window.api.lmsRememberGet) showLmsR
 $('inp-lms-remember').onchange = async () => { try { showLmsRemember(await window.api.lmsRememberSet($('inp-lms-remember').checked)); } catch (e) {} };
 $('inp-lms-autologin').onchange = async () => { try { showLmsRemember(await window.api.lmsAutoLoginSet($('inp-lms-autologin').checked)); } catch (e) {} };
 $('inp-morning').onchange = () => { const h = parseInt(($('inp-morning').value || '8').split(':')[0], 10); state.notifyPrefs.morningHour = isNaN(h) ? 8 : h; persist({ notifyPrefs: state.notifyPrefs }); };
+$('inp-classalert').onchange = () => { state.notifyPrefs.classAlerts = $('inp-classalert').checked; persist({ notifyPrefs: state.notifyPrefs }); };
 $('inp-deadline').onchange = () => { state.notifyPrefs.deadlineAlerts = $('inp-deadline').checked; persist({ notifyPrefs: state.notifyPrefs }); };
 $('inp-rollover').onchange = () => { state.rolloverOverdue = $('inp-rollover').checked; persist({ rolloverOverdue: state.rolloverOverdue }); if (state.rolloverOverdue) rolloverOverdue(); rerenderTodoAreas(); };
 $('inp-autodl').onchange = () => { state.autoDownload = $('inp-autodl').checked; persist({ autoDownload: state.autoDownload }); };
@@ -2886,7 +2895,8 @@ if (IS_LAB) {
   state.attendance = cfg.attendance && typeof cfg.attendance === 'object' ? { semesterStart: cfg.attendance.semesterStart || '', overrides: cfg.attendance.overrides || {} } : { semesterStart: '', overrides: {} };
   state.readIds = Array.isArray(cfg.readIds) ? cfg.readIds : [];
   state.starredLms = Array.isArray(cfg.starredLms) ? cfg.starredLms : [];
-  state.notifyPrefs = Object.assign({ morningHour: 8, deadlineAlerts: true }, cfg.notifyPrefs || {});
+  state.notifyPrefs = Object.assign({ morningHour: 8, deadlineAlerts: true, classAlerts: true }, cfg.notifyPrefs || {});
+  $('inp-classalert').checked = state.notifyPrefs.classAlerts !== false;
   $('inp-morning').value = String(state.notifyPrefs.morningHour).padStart(2, '0') + ':00';
   $('inp-deadline').checked = state.notifyPrefs.deadlineAlerts !== false;
   state.rolloverOverdue = cfg.rolloverOverdue !== false;
