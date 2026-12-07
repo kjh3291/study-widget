@@ -56,7 +56,7 @@ assert.equal(idA, idB, '두 기기에서 같은 id');
 
 // 뱃지
 assert.equal(G.badgeFor('A+'), 'A+'); assert.equal(G.badgeFor('a'), 'A0'); assert.equal(G.badgeFor('B+'), 'B+'); assert.equal(G.badgeFor('P'), 'P'); assert.equal(G.badgeFor('NP'), 'NP'); assert.equal(G.badgeFor(''), '');
-assert.equal(G.badgeFor(4.3), 'A+'); assert.equal(G.badgeFor(3.8), 'A0'); assert.equal(G.badgeFor(3.74), 'B+'); assert.equal(G.badgeFor(2.5), 'C+'); assert.equal(G.badgeFor(0.5), 'F'); assert.equal(G.badgeFor(NaN), '');
+assert.equal(G.badgeFor(4.3), 'A+'); assert.equal(G.badgeFor(3.8), 'A0'); assert.equal(G.badgeFor(3.74), 'B+'); assert.equal(G.badgeFor(2.5), 'C+'); assert.equal(G.badgeFor(0.5), 'D0'); assert.equal(G.badgeFor(0.49), 'F'); assert.equal(G.badgeFor(3.66), 'B+'); assert.equal(G.badgeFor(3.75), 'A0'); assert.equal(G.badgeFor(0), 'F'); assert.equal(G.badgeFor(NaN), '');
 assert.equal(G.badgeSrc('A+'), 'assets/badges/A%2B.png'); assert.equal(G.badgeSrc(''), '');
 // 뱃지 그림 11종이 모두 있는지
 for (const g of G.GRADES) assert.ok(require('node:fs').existsSync(require('node:path').join(__dirname, '..', 'assets', 'badges', g + '.png')), g + ' 뱃지 그림');

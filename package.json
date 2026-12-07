@@ -60,6 +60,7 @@
       "file-sync.js",
       "community-client.js",
       "ui-shell.js",
+      "gpa-ui.js",
       "club.js",
       "admin-ui.js",
       "styles/**",

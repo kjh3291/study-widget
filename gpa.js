@@ -76,8 +76,8 @@ function report(grades) {
 }
 
 // 뱃지 그림(assets/badges/<등급>.png): A+ A0 B+ B0 C+ C0 D+ D0 F P NP 11종.
-// 과목 하나의 성적이면 그 등급 그대로, 평균(숫자)이면 가장 가까운 등급(0.5 간격의 가운데에서 올림).
-const STEPS = [[4.25, 'A+'], [3.75, 'A0'], [3.25, 'B+'], [2.75, 'B0'], [2.25, 'C+'], [1.75, 'C0'], [1.25, 'D+'], [0.75, 'D0']];
+// 과목 하나의 성적이면 그 등급 그대로, 평균(숫자)이면 가장 가까운 등급(딱 가운데면 높은 등급. D0(1.0)와 F(0) 사이는 0.5).
+const STEPS = [[4.25, 'A+'], [3.75, 'A0'], [3.25, 'B+'], [2.75, 'B0'], [2.25, 'C+'], [1.75, 'C0'], [1.25, 'D+'], [0.5, 'D0']];
 function badgeFor(gradeOrGpa) {
   if (typeof gradeOrGpa === 'number') {
     if (!Number.isFinite(gradeOrGpa)) return '';
@@ -104,7 +104,7 @@ function syncTermCourses(grades, term, courseNames, infoByName = {}) {
     const cur = byName.get(name);
     if (!cur) {
       if (!cr) continue;
-      const c = { id: 'g-' + term + '-' + hash(name), name, credits: cr, grade: '', creditsFrom: 'lms', major: !!info.major };
+      const c = { id: 'g-' + term + '-' + hash(name), name, credits: cr, grade: '', creditsFrom: 'lms', origin: 'lms', major: !!info.major };
       list.push(c); byName.set(name, c); changed = true;
     } else if (cr && cur.creditsFrom !== 'manual' && (cur.credits !== cr || cur.major !== !!info.major)) { cur.credits = cr; cur.major = !!info.major; cur.creditsFrom = 'lms'; changed = true; }
   }

@@ -1,0 +1,107 @@
+/* 학점 계산기 — GPT 최종 디자인(design-request/gpt-gpa-final/gpa.css) 원문. 맨 아래만 앱 맞춤. */
+/* Studeck GPA screen. Load AFTER the existing sd-* styles. */
+.gpa-screen{height:100%;min-height:0;position:relative;display:flex;flex-direction:column;background:var(--bg-app);color:var(--text-primary);font-family:var(--font-ui);font-size:var(--font-body);line-height:var(--line-body);container-type:inline-size}
+.gpa-screen[hidden]{display:none}
+.gpa-screen *{box-sizing:border-box}
+.gpa-screen button,.gpa-screen input,.gpa-screen select{font:inherit}
+.gpa-screen button{cursor:pointer}
+.gpa-screen button:disabled{cursor:not-allowed}
+.gpa-screen button:focus-visible,.gpa-screen a:focus-visible,.gpa-screen input:focus-visible,.gpa-screen select:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.gpa-screen h1,.gpa-screen h2,.gpa-screen h3,.gpa-screen p{margin:0}
+.gpa-screen h1{font-size:var(--font-title);line-height:var(--line-title);letter-spacing:-.035em;font-weight:700}
+.gpa-screen h2{font-size:var(--font-section);line-height:22px;font-weight:600}
+.gpa-screen .gpa-caption{font-size:var(--font-caption);line-height:var(--line-caption);color:var(--text-secondary)}
+.gpa-screen .gpa-number{font-variant-numeric:tabular-nums}
+.gpa-screen .gpa-titlebar{height:var(--titlebar-height);flex-shrink:0;display:flex;align-items:center;justify-content:space-between;padding:0 22px;border-bottom:1px solid var(--border);font-size:12px;color:var(--text-secondary)}
+.gpa-screen .gpa-scroll{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:16px 22px 24px}
+.gpa-screen .gpa-back{min-height:32px;padding:0 0 8px;justify-content:flex-start}
+.gpa-screen .gpa-page-header{margin-bottom:20px}
+.gpa-screen .gpa-page-header p{margin-top:4px}
+.gpa-screen .gpa-layout{display:grid;gap:20px;align-items:start}
+.gpa-screen .gpa-summary{padding:16px;border:1px solid var(--border);border-radius:var(--radius-card);background:var(--bg-surface)}
+.gpa-screen .gpa-summary-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.gpa-screen .gpa-score{font-size:38px;line-height:48px;letter-spacing:-1px;font-weight:700;margin:4px 0 12px;white-space:nowrap}
+.gpa-screen .gpa-score small{font-size:13px;line-height:20px;font-weight:400;letter-spacing:0;color:var(--text-secondary)}
+.gpa-screen .gpa-badge{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:32px;height:32px}
+.gpa-screen .gpa-badge img{width:100%;height:100%;object-fit:contain}
+.gpa-screen .gpa-badge-large{width:68px;height:68px}
+.gpa-screen .gpa-badge-fallback{display:none;font-weight:600;color:var(--text-secondary);font-size:13px}
+.gpa-screen .gpa-badge.is-missing img{display:none}
+.gpa-screen .gpa-badge.is-missing .gpa-badge-fallback{display:inline}
+.gpa-screen .gpa-metrics{display:flex;gap:10px 20px;flex-wrap:wrap;padding-top:12px;border-top:1px solid var(--border)}
+.gpa-screen .gpa-metrics strong{font-weight:600;margin-left:6px}
+.gpa-screen .gpa-pending{margin-top:12px}
+.gpa-screen .gpa-flow{margin-top:20px}
+.gpa-screen .gpa-chart{display:flex;align-items:flex-end;gap:8px;margin-top:12px}
+.gpa-screen .gpa-chart button{flex:1;min-width:0;border:0;background:transparent;color:var(--text-secondary);padding:6px 3px;border-radius:8px;font-size:12px;line-height:18px}
+.gpa-screen .gpa-chart button:hover{background:var(--bg-raised)}
+.gpa-screen .gpa-chart-track{height:56px;display:flex;align-items:flex-end;justify-content:center;margin:6px 0}
+.gpa-screen .gpa-chart-mark{display:block;width:28px;max-width:100%;background:var(--accent);border-radius:4px 4px 0 0;min-height:2px}
+.gpa-screen .gpa-chart .is-current .gpa-chart-mark{background:var(--accent-fill)}
+.gpa-screen .gpa-chart-value{color:var(--text-primary)}
+.gpa-screen .gpa-notice{padding:12px;border-radius:var(--radius-control);background:var(--bg-raised);margin-bottom:16px;font-size:12px;color:var(--text-secondary)}
+.gpa-screen .gpa-term{margin-bottom:16px;scroll-margin-top:12px}
+.gpa-screen .gpa-term-toggle{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;background:transparent;border:0;padding:10px 0;color:var(--text-primary);text-align:left;min-height:44px}
+.gpa-screen .gpa-term-name{font-weight:600}
+.gpa-screen .gpa-term-sub{display:block;margin-top:4px;font-size:12px;line-height:18px;color:var(--text-secondary);font-weight:400}
+.gpa-screen .gpa-term-chevron{font-size:18px;color:var(--text-secondary)}
+.gpa-screen .gpa-course-list{list-style:none;margin:0;padding:0}
+.gpa-screen .gpa-course{display:grid;grid-template-columns:minmax(0,1fr) auto 30px;gap:8px;align-items:center;padding:13px 0;border-bottom:1px solid var(--border)}
+.gpa-screen .gpa-course-name{font-weight:500;overflow-wrap:anywhere}
+.gpa-screen .gpa-course-meta{font-size:12px;line-height:18px;color:var(--text-secondary);margin-top:4px}
+.gpa-screen .gpa-manual{white-space:nowrap}
+.gpa-screen .gpa-grade-button{display:flex;align-items:center;justify-content:center;gap:5px;min-width:82px;min-height:44px;padding:5px 8px;background:var(--bg-surface);border:1px solid var(--border-control);border-radius:var(--radius-control);color:var(--text-primary)}
+.gpa-screen .gpa-grade-button.is-pending{font-size:12px;color:var(--text-secondary)}
+.gpa-screen .gpa-more{width:30px;min-height:44px;padding:0;background:transparent;border:0;color:var(--text-secondary);font-size:20px;border-radius:8px}
+.gpa-screen .gpa-more:hover{background:var(--bg-raised)}
+.gpa-screen .gpa-add-course{margin-top:16px;width:100%}
+.gpa-screen .gpa-add-term{width:100%}
+.gpa-screen .gpa-privacy{text-align:center;margin-top:24px;color:var(--text-secondary);font-size:12px;line-height:18px}
+.gpa-screen .gpa-privacy p+p{margin-top:4px}
+.gpa-screen .gpa-nav{height:var(--nav-height);flex-shrink:0;display:flex;align-items:stretch;justify-content:space-around;border-top:1px solid var(--border);background:var(--bg-surface)}
+.gpa-screen .gpa-nav button{flex:1;border:0;background:none;color:var(--text-secondary);font-size:12px}
+.gpa-screen .gpa-nav button[aria-current]{color:var(--accent);font-weight:600}
+.gpa-screen .gpa-empty{text-align:center;padding:28px 4px 12px}
+.gpa-screen .gpa-empty .gpa-empty-mark{color:var(--text-muted);font-size:32px;line-height:48px;margin-bottom:8px}
+.gpa-screen .gpa-empty p{max-width:280px;margin:12px auto 20px;color:var(--text-secondary);font-size:13px}
+.gpa-screen .gpa-empty .sd-btn{width:100%;margin-top:8px}
+.gpa-screen .gpa-term-empty{padding:20px 4px;text-align:center;color:var(--text-secondary);font-size:13px}
+.gpa-screen .gpa-skeleton{height:12px;background:var(--bg-raised);border-radius:6px;width:70%;margin:10px 0}
+.gpa-screen .gpa-toast{position:absolute;bottom:calc(var(--nav-height) + 10px);left:16px;right:16px;background:var(--bg-raised);border:1px solid var(--border);border-radius:12px;padding:11px 14px;font-size:12px;box-shadow:var(--shadow-overlay);z-index:5;pointer-events:none}
+.gpa-screen .gpa-toast:empty{display:none}
+.gpa-dialog{position:absolute;inset:auto 0 0;margin:0;width:100%;max-width:none;max-height:calc(100% - var(--titlebar-height));border:1px solid var(--border);border-radius:18px 18px 0 0;padding:10px 20px 22px;background:var(--bg-surface);color:var(--text-primary);font-family:var(--font-ui);box-shadow:var(--shadow-overlay);overflow:auto;overscroll-behavior:contain;z-index:20}
+.gpa-dialog::backdrop{background:var(--overlay)}
+.gpa-screen .gpa-dialog-overlay{position:absolute;inset:var(--titlebar-height) 0 0;background:var(--overlay);z-index:10}
+.gpa-screen .gpa-dialog-overlay[hidden]{display:none}
+.gpa-screen .gpa-dialog[open]{display:block}
+.gpa-screen .gpa-handle{width:32px;height:4px;margin:0 auto 12px;border-radius:4px;background:var(--border-control)}
+.gpa-screen .gpa-dialog-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
+.gpa-screen .gpa-dialog-head h2{font-size:18px;line-height:26px}
+.gpa-screen .gpa-close{min-width:36px;min-height:36px;border:0;border-radius:8px;background:transparent;color:var(--text-secondary);font-size:22px}
+.gpa-screen .gpa-close:hover{background:var(--bg-raised)}
+.gpa-screen .gpa-grade-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:16px 0 12px}
+.gpa-screen .gpa-grade-choice{min-height:82px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border:1px solid var(--border-control);border-radius:10px;background:var(--bg-app);color:var(--text-primary);padding:5px}
+.gpa-screen .gpa-grade-choice .gpa-badge{width:44px;height:44px}
+.gpa-screen .gpa-grade-choice[aria-pressed=true]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);background:var(--accent-soft)}
+.gpa-screen .gpa-dialog-hint{font-size:12px;line-height:18px;color:var(--text-secondary);margin:12px 0}
+.gpa-screen .gpa-field{display:flex;flex-direction:column;gap:8px;margin:0 0 16px;font-size:13px;color:var(--text-secondary)}
+.gpa-screen .gpa-field input,.gpa-screen .gpa-field select{width:100%;min-width:0;min-height:40px;padding:9px 12px;background:var(--bg-app);border:1px solid var(--border-control);border-radius:var(--radius-control);color:var(--text-primary)}
+.gpa-screen .gpa-form-pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.gpa-screen .gpa-error{font-size:12px;line-height:18px;color:var(--danger);margin:0 0 12px}
+.gpa-screen .gpa-menu-actions{display:grid;gap:8px;margin-top:16px}
+.gpa-screen .gpa-menu-actions button{justify-content:flex-start;text-align:left}
+.gpa-screen .gpa-confirm-copy{font-size:13px;line-height:21px;color:var(--text-secondary);margin:12px 0 20px;overflow-wrap:anywhere}
+.gpa-screen .gpa-dialog-actions{display:flex;gap:8px}
+.gpa-screen .gpa-dialog-actions button{flex:1}
+.gpa-screen .sd-ico{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
+@container (max-width:359px){.gpa-screen .gpa-scroll{padding:14px 12px 20px}.gpa-screen .gpa-titlebar{padding:0 12px}.gpa-screen .gpa-course{grid-template-columns:minmax(0,1fr) auto 24px;gap:5px}.gpa-screen .gpa-grade-button{min-width:66px;padding:4px}.gpa-screen .gpa-grade-button .gpa-badge{width:25px;height:25px}.gpa-screen .gpa-more{width:24px}.gpa-screen .gpa-badge-large{width:52px;height:52px}.gpa-screen .gpa-metrics{gap:8px 12px}.gpa-screen .gpa-dialog{padding:10px 12px 16px}.gpa-screen .gpa-grade-grid{gap:6px}.gpa-screen .gpa-grade-choice{min-height:74px}.gpa-screen .gpa-grade-choice .gpa-badge{width:38px;height:38px}.gpa-screen .gpa-chart{gap:4px}}
+@container (min-width:600px){.gpa-screen .gpa-layout{grid-template-columns:250px minmax(0,1fr);gap:24px}.gpa-screen .gpa-overview{position:sticky;top:0}.gpa-screen .gpa-dialog{left:50%;width:430px;transform:translateX(-50%);border-radius:18px 18px 0 0}.gpa-screen .gpa-privacy{text-align:left}}
+@media(pointer:coarse){.gpa-screen .gpa-more{min-width:44px}.gpa-screen .gpa-course{grid-template-columns:minmax(0,1fr) auto 44px}.gpa-screen .gpa-close{min-width:44px;min-height:44px}.gpa-screen input,.gpa-screen select{font-size:16px}}
+@media(prefers-reduced-motion:reduce){.gpa-screen *{scroll-behavior:auto!important;transition:none!important}}
+
+/* ---- 앱 맞춤: 제목 표시줄·하단 메뉴는 앱 것을 쓰므로 화면이 view 안을 꽉 채우고, 시트·덮개는 view 기준 ---- */
+#view-gpa:not(.hidden){display:flex;flex-direction:column;overflow:hidden}
+#view-gpa .gpa-screen{flex:1;min-height:0}
+#view-gpa .gpa-screen .gpa-dialog-overlay{inset:0}
+#view-gpa .gpa-dialog{max-height:100%;overflow:auto;z-index:11}
+#view-gpa .gpa-screen .gpa-back{gap:2px}

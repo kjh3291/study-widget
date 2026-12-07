@@ -7,6 +7,7 @@
     { tab: 'attend', ico: 'clipboard-check', name: '출석', desc: '과목 × 주차 출석 기록' },
     { view: 'records', ico: 'chart-no-axes-column', name: '집중 기록', desc: '일·주·월 공부 시간과 세션' },
     { view: 'review', ico: 'circle-check', name: '기록', desc: '이번 주 회고 · 밀린 일 정리 · 과목 리포트' },
+    { view: 'gpa', ico: 'trophy', name: '학점 계산기', desc: '이번 학기 학점은 자동 · 성적만 고르면 평균 학점' },
   ];
   const SETTINGS = [
     { cat: 'screen', ico: 'palette', name: '화면과 위젯', desc: '테마 · 시계 · 창 표시' },
@@ -16,7 +17,7 @@
     { cat: 'account', ico: 'shield-check', name: '계정과 보안', desc: '내 정보 · GitHub · 비밀번호', server: true },
   ];
   const ico = n => `<span class="ico-${n}" aria-hidden="true"></span>`;
-  const VIEWS = ['view-study', 'view-club', 'view-more', 'view-focus', 'view-records', 'view-together', 'view-review'];
+  const VIEWS = ['view-study', 'view-club', 'view-more', 'view-focus', 'view-records', 'view-together', 'view-review', 'view-gpa'];
   let nav = 'today';
 
   if (!SERVER_MODE) document.querySelectorAll('.srv-only').forEach(e => e.remove());
@@ -108,6 +109,7 @@
   $('view-study').addEventListener('click', e => {
     if (e.target.closest('[data-study-view="records"]')) return window.Focus.openRecords();
     if (e.target.closest('[data-study-view="review"]')) return window.Review.open();
+    if (e.target.closest('[data-study-view="gpa"]')) return window.GpaUI.open();
     const b = e.target.closest('[data-study]'); if (b) switchTab(b.dataset.study);
   });
 
