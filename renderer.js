@@ -41,6 +41,7 @@ const state = {
   timetableFull: [],  // 시간표 subjects(name+times) — 강의계획서·직접 입력(출석에도 사용)
   attendance: { semesterStart: '', overrides: {} },  // 주차별 출석
   readIds: [],  // 읽은 공지/과제 id
+  grades: { terms: {} },  // 학점 계산기: 학기별 과목·학점·성적(gpa.js) — 학점은 LMS 강의계획서에서 자동, 성적은 직접 입력
   noticeTodo: { off: {}, known: {}, seen: [] },  // 과목별 공지 → 할 일 (off: 안 받을 과목, known: 기준선 잡은 과목, seen: 처리한 공지 id)
   starredLms: [],  // 별표한 LMS 과제 id
   notifyPrefs: { morningHour: 8, deadlineAlerts: true },
@@ -412,7 +413,7 @@ function openSyncConflicts() {
   const ov = document.createElement('div'); ov.id = 'sync-conflicts';
   ov.style.cssText = 'position:absolute;inset:0;z-index:40;background:var(--bg);padding:16px;overflow:auto;font-size:12px;';
   ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', '동기화 충돌 확인');
-  const names = { todos: '할 일', events: '일정', focus: '집중 기록', attendance: '출석', readIds: '읽은 공지', starredLms: '중요 과제', lmsDone: '완료 과제', subjects: '과목', identifier: '시간표 공유 링크', timetableFull: '시간표', timetableSource: '시간표 입력 방식', newMaterials: '새 자료', notifyState: '알림 기록', notifyPrefs: '알림 설정', theme: '테마', clockFormat: '시계 표시', focusGoalMin: '집중 목표', focusDayStart: '집중 날짜 기준', rolloverOverdue: '지난 할 일 이월', lmsAuto: 'LMS 자동 갱신', autoDownload: '자료 자동 다운로드', matCourses: '자료 수집 과목', noticeTodo: '공지 할 일 과목', opacity: '투명도', alwaysOnTop: '항상 위에 표시', text: '내용', title: '제목', done: '완료 여부', due: '마감일', dueTime: '마감 시간', subject: '과목', starred: '중요 표시', repeat: '반복', subs: '세부 할 일', start: '시작', end: '종료', sessions: '공부 기록', minutes: '공부 시간', morningHour: '아침 알림 시간', deadlineAlerts: '마감 알림', professor: '교수', times: '수업 시간', place: '강의실', name: '이름' };
+  const names = { todos: '할 일', events: '일정', focus: '집중 기록', attendance: '출석', readIds: '읽은 공지', starredLms: '중요 과제', lmsDone: '완료 과제', subjects: '과목', identifier: '시간표 공유 링크', timetableFull: '시간표', timetableSource: '시간표 입력 방식', newMaterials: '새 자료', notifyState: '알림 기록', notifyPrefs: '알림 설정', theme: '테마', clockFormat: '시계 표시', focusGoalMin: '집중 목표', focusDayStart: '집중 날짜 기준', rolloverOverdue: '지난 할 일 이월', lmsAuto: 'LMS 자동 갱신', autoDownload: '자료 자동 다운로드', matCourses: '자료 수집 과목', noticeTodo: '공지 할 일 과목', grades: '학점 계산기', opacity: '투명도', alwaysOnTop: '항상 위에 표시', text: '내용', title: '제목', done: '완료 여부', due: '마감일', dueTime: '마감 시간', subject: '과목', starred: '중요 표시', repeat: '반복', subs: '세부 할 일', start: '시작', end: '종료', sessions: '공부 기록', minutes: '공부 시간', morningHour: '아침 알림 시간', deadlineAlerts: '마감 알림', professor: '교수', times: '수업 시간', place: '강의실', name: '이름' };
   const text = syncCompareText;
   ov.innerHTML = '<h2 style="font-size:15px">양쪽 변경 비교</h2><p>선택하기 전에는 자동으로 덮어쓰지 않습니다. 파일은 두 버전을 모두 보관할 수도 있습니다.</p>';
   const choices = {};
@@ -1375,6 +1376,22 @@ async function downloadNewMaterials(force) {
   scheduleGitSync();  // 새 파일 받았으면 GitHub 동기화 예약
 }
 
+// 학점 계산기: LMS 강좌 → 이번 학기 과목 목록, 학점·전공 여부는 강의계획서에서(하루 한 번, 새 과목만 실제로 읽음).
+// 성적은 사용자가 직접 입력. 학점을 못 읽은 강좌(비교과 등)는 넣지 않는다.
+let _gradesSyncAt = 0;
+async function syncGradesFromLms(force) {
+  if (!window.Gpa || !window.api.lmsCourseInfo) return;
+  if (!force && Date.now() - _gradesSyncAt < 24 * 3600e3) return;
+  const courses = ((state.lms && state.lms.courses) || []).filter((c) => c && c.id && c.name);
+  if (!courses.length) return;
+  _gradesSyncAt = Date.now();
+  let info = {};
+  try { info = (await window.api.lmsCourseInfo(courses.map((c) => c.id))) || {}; } catch (e) { return; }
+  const byName = {};
+  courses.forEach((c) => { const i = info[c.id]; if (i && i.credits) byName[cleanCourse(c.name) || c.name] = i; });
+  const r = window.Gpa.syncTermCourses(state.grades, window.Gpa.currentTerm(), courses.map((c) => cleanCourse(c.name) || c.name), byName);
+  if (r.changed) { state.grades = r.grades; persist({ grades: state.grades }); }
+}
 async function doLmsRefresh(silent) {
   if (!silent) $('lms-status').textContent = '동기화 중…';
   const res = await window.api.lmsRefresh();
@@ -1394,6 +1411,7 @@ async function doLmsRefresh(silent) {
   const noticeTodos = syncNoticeTodos();
   if (noticeTodos) showToast(`새 공지 ${noticeTodos}개를 오늘 할 일에 넣었어요`);
   await downloadNewMaterials(!silent);
+  syncGradesFromLms(!silent);   // 학점 계산기: 이번 학기 과목·학점 채우기(기다리지 않음)
 
   const notices = allNotices();
   if (!prevSeen.length && notices.length) {
@@ -2885,6 +2903,7 @@ if (IS_LAB) {
   state.autoDownload = cfg.autoDownload !== false;
   $('inp-autodl').checked = state.autoDownload;
   state.matCourses = (cfg.matCourses && typeof cfg.matCourses === 'object') ? cfg.matCourses : {};
+  state.grades = (cfg.grades && typeof cfg.grades === 'object' && cfg.grades.terms) ? cfg.grades : { terms: {} };
   state.noticeTodo = (cfg.noticeTodo && typeof cfg.noticeTodo === 'object') ? { off: {}, known: {}, seen: [], ...cfg.noticeTodo } : { off: {}, known: {}, seen: [] };
   state.clockFormat = ['h', 'hm', 'hms'].includes(cfg.clockFormat) ? cfg.clockFormat : 'hms';
   applyClockFormat();

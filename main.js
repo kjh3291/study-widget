@@ -16,6 +16,7 @@ const { findSameFile, freePath } = require('./material-dedupe');
 const { checkMaterial, writeAtomic } = require('./material-check');
 const lmsRemember = require('./lms-remember');
 const { createCredStore, captureScript, credFromConsole } = require('./lms-cred');
+const gpa = require('./gpa');
 const crypto = require('node:crypto');
 const { setupUpdater } = require('./updater');
 const { resolveTarget } = require('./material-folders');
@@ -228,6 +229,30 @@ ipcMain.handle('lms-autologin-set', (_e, on) => {
   lmsRemember.save(LMS_REMEMBER_PATH, { enabled: cur.enabled, id: cur.id, autoLogin: !!on });
   if (!on) { lmsCred.clear(); lmsCredBroken = false; }
   return lmsRememberView();
+});
+
+// 강좌별 학점·이수구분(강의계획서에서 읽음). 한 번 읽은 값은 userData/course-info.json에 두고 다시 읽지 않는다.
+// 못 읽은 강좌(비교과 등)는 7일 뒤에 다시 시도. 한 번에 하나씩(학교 서버 부담 줄이기).
+const COURSE_INFO_PATH = path.join(app.getPath('userData'), 'course-info.json');
+let courseInfoBusy = null;
+ipcMain.handle('lms-course-info', async (_e, ids) => {
+  while (courseInfoBusy) await courseInfoBusy.catch(() => {});
+  let release; courseInfoBusy = new Promise((r) => (release = r));
+  try {
+    let cache = {};
+    try { cache = JSON.parse(fs.readFileSync(COURSE_INFO_PATH, 'utf8')) || {}; } catch (e) {}
+    const WEEK = 7 * 24 * 3600e3, out = {};
+    let dirty = false;
+    for (const id of (ids || []).map(String).filter((x) => /^\d+$/.test(x)).slice(0, 30)) {
+      const c = cache[id];
+      if (c && (c.credits || Date.now() - (c.at || 0) < WEEK)) { out[id] = c; continue; }
+      const text = await lms.fetchSyllabusText(id).catch(() => '');
+      cache[id] = { ...gpa.parseSyllabusInfo(text), at: Date.now() };
+      out[id] = cache[id]; dirty = true;
+    }
+    if (dirty) { const tmp = COURSE_INFO_PATH + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(cache)); fs.renameSync(tmp, COURSE_INFO_PATH); }
+    return out;
+  } finally { courseInfoBusy = null; release(); }
 });
 
 ipcMain.handle('lms-status', async () => {

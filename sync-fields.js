@@ -3,7 +3,7 @@ const sharedFields = [
   'todos', 'events', 'focus', 'attendance', 'readIds', 'starredLms', 'lmsDone',
   'subjects', 'identifier', 'timetableFull', 'timetableSource', 'newMaterials', 'notifyState',
   'theme', 'clockFormat', 'focusGoalMin', 'focusDayStart', 'notifyPrefs', 'rolloverOverdue',
-  'lmsAuto', 'autoDownload', 'matCourses', 'noticeTodo', 'opacity', 'alwaysOnTop',
+  'lmsAuto', 'autoDownload', 'matCourses', 'noticeTodo', 'grades', 'opacity', 'alwaysOnTop',
 ];
 function sharedSnapshot(data) {
   const result = {};

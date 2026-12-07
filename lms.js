@@ -217,6 +217,29 @@ async function autoLoginOnce(id, pw) {
   }
 }
 
+// ---------- 강의계획서 글 읽기 (학점·이수구분용) ----------
+// LMS syllabus.php → 학사시스템(eis) 보고서 뷰어 iframe으로 넘어간다. 뷰어가 그린 글을 모든 프레임에서 모아
+// '학점'이 보이면 돌려준다. 학점이 없는 강좌(비교과 등)는 제한 시간 뒤 ''.
+async function fetchSyllabusText(courseId, timeoutMs = 25000) {
+  if (!/^\d+$/.test(String(courseId))) return '';
+  const w = new BrowserWindow({ show: false, webPreferences: { partition: PARTITION, contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false } });
+  try {
+    try { await w.loadURL(`${LMS_ORIGIN}/local/ubion/course/syllabus.php?id=${courseId}`); } catch (e) {}
+    if (/\/login\//.test(w.webContents.getURL())) return '';
+    const end = Date.now() + timeoutMs;
+    while (Date.now() < end && !w.isDestroyed()) {
+      await new Promise((r) => setTimeout(r, 1000));
+      for (const f of w.webContents.mainFrame.framesInSubtree) {
+        const t = await f.executeJavaScript('document.body ? document.body.innerText : ""').catch(() => '');
+        if (t && /학[\s\r\n]*점/.test(t)) return t.slice(0, 20000);
+      }
+    }
+    return '';
+  } finally {
+    if (!w.isDestroyed()) w.destroy();
+  }
+}
+
 // 이미 로그인된 세션으로 특정 페이지(과제 제출 등)를 실제 창으로 열기
 function openInSession(url) {
   const win = new BrowserWindow({
@@ -613,4 +636,4 @@ function downloadToTempOnce(url) {
   });
 }
 
-module.exports = { openLoginWindow, openInSession, autoLogin, refresh, checkSession, dumpDebug, downloadToTemp, PARTITION };
+module.exports = { openLoginWindow, openInSession, autoLogin, fetchSyllabusText, refresh, checkSession, dumpDebug, downloadToTemp, PARTITION };
