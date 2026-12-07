@@ -14,17 +14,17 @@ assert.equal(M.maskId('nope'), '');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'studeck-remember-'));
 const file = path.join(dir, 'lms-remember.json');
 try {
-  assert.deepEqual(M.load(file), { enabled: true, id: '' }, '처음엔 켜짐, 학번 없음');
-  M.save(file, { enabled: true, id: '2023041234' });
-  assert.deepEqual(M.load(file), { enabled: true, id: '2023041234' });
-  M.save(file, { enabled: true, id: 'secret-pass' });
-  assert.deepEqual(M.load(file), { enabled: true, id: '' }, '학번이 아닌 값은 저장되지 않음');
-  M.save(file, { enabled: true, id: '2023041234' });
-  M.save(file, { enabled: false, id: '2023041234' });
-  assert.deepEqual(M.load(file), { enabled: false, id: '' }, '끄면 학번도 지움');
-  assert.equal(JSON.stringify(JSON.parse(fs.readFileSync(file, 'utf8'))), '{"enabled":false,"id":""}', '파일에는 켜짐 여부와 학번만');
+  assert.deepEqual(M.load(file), { enabled: true, id: '', autoLogin: true }, '처음엔 켜짐, 학번 없음');
+  M.save(file, { enabled: true, id: '2023041234', autoLogin: true });
+  assert.deepEqual(M.load(file), { enabled: true, id: '2023041234', autoLogin: true });
+  M.save(file, { enabled: true, id: 'secret-pass', autoLogin: true });
+  assert.deepEqual(M.load(file), { enabled: true, id: '', autoLogin: true }, '학번이 아닌 값은 저장되지 않음');
+  M.save(file, { enabled: true, id: '2023041234', autoLogin: true });
+  M.save(file, { enabled: false, id: '2023041234', autoLogin: true });
+  assert.deepEqual(M.load(file), { enabled: false, id: '', autoLogin: true }, '끄면 학번도 지움');
+  assert.equal(JSON.stringify(JSON.parse(fs.readFileSync(file, 'utf8'))), '{"enabled":false,"id":"","autoLogin":true}', '파일에는 켜짐 여부·학번·자동 로그인 여부만(비밀번호 없음)');
   fs.writeFileSync(file, '{broken');
-  assert.deepEqual(M.load(file), { enabled: true, id: '' }, '깨진 파일은 처음 상태로');
+  assert.deepEqual(M.load(file), { enabled: true, id: '', autoLogin: true }, '깨진 파일은 처음 상태로');
 } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 
 // 콘솔 표시에서 학번만 꺼냄

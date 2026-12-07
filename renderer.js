@@ -1281,8 +1281,10 @@ function updateLmsBadge() {
 }
 
 async function lmsLogin() {
-  $('lms-status').textContent = '로그인 창에서 직접 로그인해주세요…';
-  await window.api.lmsLogin();
+  $('lms-status').textContent = '로그인 중… 창이 뜨면 직접 로그인해주세요';
+  const r = await window.api.lmsLogin();
+  if (r && r.auto) showToast('저장된 정보로 LMS에 자동 로그인했어요');
+  else state._credBrokenToast = false;
   await doLmsRefresh(false);
   renderSummary();   // 로그인 안내 띠 갱신
   loadLmsRemember();  // 방금 기억한 학번 표시
@@ -1378,7 +1380,8 @@ async function doLmsRefresh(silent) {
   const res = await window.api.lmsRefresh();
   if (res.needLogin) {
     state.lms = res.lms || Object.assign({}, state.lms, { sessionValid: false });
-    if (!silent && currentTab === 'lms') $('lms-status').innerHTML = '로그인이 필요합니다. <b>로그인</b>을 눌러주세요.';
+    if (!silent && currentTab === 'lms') $('lms-status').innerHTML = res.credBroken ? '학교 비밀번호가 바뀐 것 같아요. <b>로그인</b>을 눌러 한 번만 다시 연동해주세요.' : '로그인이 필요합니다. <b>로그인</b>을 눌러주세요.';
+    if (res.credBroken && !state._credBrokenToast) { state._credBrokenToast = true; showToast('LMS 자동 로그인 실패 — 비밀번호가 바뀌었으면 한 번만 다시 로그인해주세요'); }
     renderSummary();
     return;
   }
@@ -2167,11 +2170,20 @@ function showLmsRemember(r) {
   if (!r) return;
   $('inp-lms-remember').checked = !!r.enabled;
   $('lms-remember-desc').textContent = r.enabled
-    ? (r.masked ? `기억한 학번 ${r.masked} · 이 기기에만 저장, 비밀번호는 저장하지 않아요.` : '다음 로그인 때 입력한 학번을 이 기기에만 기억해요. 비밀번호는 저장하지 않아요.')
+    ? (r.masked ? `기억한 학번 ${r.masked} · 이 기기에만 저장해요.` : '다음 로그인 때 입력한 학번을 이 기기에만 기억해요.')
     : '끄면 기억한 학번을 지워요.';
+  // 자동 로그인(이 기기 전용 · 비밀번호는 암호화 저장, 서버로 보내지 않음)
+  $('inp-lms-autologin').checked = !!r.autoLogin;
+  $('inp-lms-autologin').disabled = !r.autoAvailable;
+  $('lms-autologin-desc').textContent = !r.autoAvailable ? '이 기기에서는 암호화 저장을 쓸 수 없어 자동 로그인을 못 해요.'
+    : !r.autoLogin ? '꺼져 있어요. 로그인이 풀리면 LMS 창에서 직접 로그인해요.'
+    : r.autoBroken ? '학교 비밀번호가 바뀐 것 같아요. LMS 탭에서 한 번만 다시 로그인하면 다시 자동으로 돼요.'
+    : r.autoReady ? '연동됨 · 로그인이 풀리면 알아서 다시 로그인해요. 비밀번호는 이 기기에만 암호화해 두고 서버로 보내지 않아요.'
+    : '다음에 LMS 창에서 한 번 로그인하면 그 뒤로는 자동으로 로그인해요. 비밀번호는 이 기기에만 암호화해 둬요.';
 }
 async function loadLmsRemember() { try { if (window.api.lmsRememberGet) showLmsRemember(await window.api.lmsRememberGet()); } catch (e) {} }
 $('inp-lms-remember').onchange = async () => { try { showLmsRemember(await window.api.lmsRememberSet($('inp-lms-remember').checked)); } catch (e) {} };
+$('inp-lms-autologin').onchange = async () => { try { showLmsRemember(await window.api.lmsAutoLoginSet($('inp-lms-autologin').checked)); } catch (e) {} };
 $('inp-morning').onchange = () => { const h = parseInt(($('inp-morning').value || '8').split(':')[0], 10); state.notifyPrefs.morningHour = isNaN(h) ? 8 : h; persist({ notifyPrefs: state.notifyPrefs }); };
 $('inp-deadline').onchange = () => { state.notifyPrefs.deadlineAlerts = $('inp-deadline').checked; persist({ notifyPrefs: state.notifyPrefs }); };
 $('inp-rollover').onchange = () => { state.rolloverOverdue = $('inp-rollover').checked; persist({ rolloverOverdue: state.rolloverOverdue }); if (state.rolloverOverdue) rolloverOverdue(); rerenderTodoAreas(); };

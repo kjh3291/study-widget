@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('api', {
   lmsLogin: () => ipcRenderer.invoke('lms-login'),
   lmsRememberGet: () => ipcRenderer.invoke('lms-remember-get'),
   lmsRememberSet: (enabled) => ipcRenderer.invoke('lms-remember-set', !!enabled),
+  lmsAutoLoginSet: (on) => ipcRenderer.invoke('lms-autologin-set', !!on),
   lmsStatus: () => ipcRenderer.invoke('lms-status'),
   lmsRefresh: () => ipcRenderer.invoke('lms-refresh'),
   lmsOpen: (url) => ipcRenderer.send('lms-open', url),

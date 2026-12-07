@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, screen, Notification, shell, net, session, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, Notification, shell, net, session, dialog, safeStorage } = require('electron');
 const { CHANNEL, IS_LAB, PROFILE } = require('./channel'); // userData 분리를 위해 가장 먼저
 const SERVER_MODE = !!PROFILE.serverSync; // 서버 동기화(계정·데이터·파일·커뮤니티). 꺼져 있으면 예전 GitHub 동기화
 const path = require('path');
@@ -15,6 +15,8 @@ const { untrackLocalMaterials, filterIncomingMaterials } = require('./local-mate
 const { findSameFile, freePath } = require('./material-dedupe');
 const { checkMaterial, writeAtomic } = require('./material-check');
 const lmsRemember = require('./lms-remember');
+const { createCredStore, captureScript, credFromConsole } = require('./lms-cred');
+const crypto = require('node:crypto');
 const { setupUpdater } = require('./updater');
 const { resolveTarget } = require('./material-folders');
 const FileTree = require('./file-tree');
@@ -162,31 +164,77 @@ ipcMain.on('notify', (_e, { title, body } = {}) => {
 
 // ---------- LMS IPC ----------
 const LMS_REMEMBER_PATH = path.join(app.getPath('userData'), 'lms-remember.json');
+// 자동 로그인: 학번·비밀번호를 이 기기에만 암호화 저장(safeStorage). 서버·동기화로 보내지 않는다.
+const lmsCred = createCredStore({ file: path.join(app.getPath('userData'), 'lms-cred.json'), safeStorage });
+let lmsCredBroken = false;   // 저장된 비밀번호로 로그인 실패(비밀번호 변경 등) → 다시 연동 안내
+function lmsRememberView() {
+  const m = lmsRemember.load(LMS_REMEMBER_PATH);
+  return { enabled: m.enabled, masked: lmsRemember.maskId(m.id), autoLogin: m.autoLogin, autoReady: m.autoLogin && lmsCred.has(), autoAvailable: lmsCred.available(), autoBroken: lmsCredBroken };
+}
+// 세션이 끊겼을 때 저장된 값으로 다시 로그인. 실패 사유가 '틀린 비밀번호'면 저장값을 바로 지워 반복 시도하지 않는다.
+let lastAutoTry = 0;
+async function tryLmsAutoLogin(force) {
+  const m = lmsRemember.load(LMS_REMEMBER_PATH);
+  if (!m.autoLogin) return { ok: false, reason: 'off' };
+  const c = lmsCred.load();
+  if (!c) return { ok: false, reason: 'none' };
+  if (!force && Date.now() - lastAutoTry < 5 * 60 * 1000) return { ok: false, reason: 'cooldown' };   // 학교 서버 문제일 때 너무 자주 두드리지 않음
+  lastAutoTry = Date.now();
+  const r = await lms.autoLogin(c.id, c.pw).catch(() => ({ ok: false, reason: 'network' }));
+  if (r.ok) lmsCredBroken = false;
+  else if (r.reason === 'bad-credentials') { lmsCred.clear(); lmsCredBroken = true; }
+  return r;
+}
 ipcMain.handle('lms-login', async () => {
   // 이미 로그인돼 있으면 로그인 창을 띄우지 않는다(학교 "이미 로그인했습니다" 창 방지)
   try { if ((await lms.checkSession()).valid) return { ok: true, already: true }; } catch (e) {}
+  // 저장된 값이 있으면 창 없이 먼저 시도
+  const auto = await tryLmsAutoLogin(true);
+  if (auto.ok) return { ok: true, auto: true };
   const mem = lmsRemember.load(LMS_REMEMBER_PATH);
-  let typed = '';
-  const r = await lms.openLoginWindow(mem.enabled ? {
-    fillScript: lmsRemember.fillScript(mem.id),
-    onConsole: (msg) => { const v = lmsRemember.idFromConsole(msg); if (v) typed = v; },
+  let typed = '', cred = null;
+  const mark = '__STUDECK_LMS_CRED_' + crypto.randomBytes(12).toString('hex') + '__';
+  const capture = mem.autoLogin && lmsCred.available();
+  const scripts = [mem.enabled ? lmsRemember.fillScript(mem.id) : '', capture ? captureScript(mark, 'https://lms.chungbuk.ac.kr') : ''].filter(Boolean);
+  const r = await lms.openLoginWindow(scripts.length ? {
+    title: capture ? 'LMS 로그인 — 자동 로그인용으로 이 기기에만 암호화 저장돼요' : undefined,
+    fillScript: scripts.join(';\n'),
+    onConsole: (msg) => {
+      const v = lmsRemember.idFromConsole(msg); if (v) typed = v;
+      const c = credFromConsole(mark, msg); if (c) cred = c;
+    },
   } : {});
+  const success = r && r.ok && !r.closed && !r.already;
   // 로그인에 성공했을 때만(창을 그냥 닫은 경우 제외) 학번 저장
-  if (mem.enabled && r && r.ok && !r.closed && !r.already && typed && typed !== mem.id) {
-    try { lmsRemember.save(LMS_REMEMBER_PATH, { enabled: true, id: typed }); } catch (e) {}
+  if (mem.enabled && success && typed && typed !== mem.id) {
+    try { lmsRemember.save(LMS_REMEMBER_PATH, { enabled: true, id: typed, autoLogin: mem.autoLogin }); } catch (e) {}
   }
+  if (mem.autoLogin && success && cred) {
+    try { if (lmsCred.save(cred.id, cred.pw)) lmsCredBroken = false; } catch (e) {}
+  }
+  cred = null;
   return r;
 });
-ipcMain.handle('lms-remember-get', () => { const m = lmsRemember.load(LMS_REMEMBER_PATH); return { enabled: m.enabled, masked: lmsRemember.maskId(m.id) }; });
+ipcMain.handle('lms-remember-get', () => lmsRememberView());
 ipcMain.handle('lms-remember-set', (_e, enabled) => {
   // 끄면 기억한 학번도 지운다
-  const m = lmsRemember.save(LMS_REMEMBER_PATH, { enabled: !!enabled, id: enabled ? lmsRemember.load(LMS_REMEMBER_PATH).id : '' });
-  return { enabled: m.enabled, masked: lmsRemember.maskId(m.id) };
+  const cur = lmsRemember.load(LMS_REMEMBER_PATH);
+  lmsRemember.save(LMS_REMEMBER_PATH, { enabled: !!enabled, id: enabled ? cur.id : '', autoLogin: cur.autoLogin });
+  return lmsRememberView();
+});
+ipcMain.handle('lms-autologin-set', (_e, on) => {
+  // 끄면 저장한 비밀번호를 바로 지운다
+  const cur = lmsRemember.load(LMS_REMEMBER_PATH);
+  lmsRemember.save(LMS_REMEMBER_PATH, { enabled: cur.enabled, id: cur.id, autoLogin: !!on });
+  if (!on) { lmsCred.clear(); lmsCredBroken = false; }
+  return lmsRememberView();
 });
 
 ipcMain.handle('lms-status', async () => {
   try {
-    return await lms.checkSession();
+    const st = await lms.checkSession();
+    if (!st.valid && (await tryLmsAutoLogin(false)).ok) return await lms.checkSession();
+    return st;
   } catch (e) {
     return { valid: false, error: String(e && e.message || e) };
   }
@@ -195,12 +243,14 @@ ipcMain.handle('lms-status', async () => {
 ipcMain.handle('lms-refresh', async () => {
   const cfg = loadConfig();
   try {
-    const result = await lms.refresh(cfg.lms || {});
+    let result = await lms.refresh(cfg.lms || {});
+    // 세션이 끊겼으면 저장된 학번·비밀번호로 조용히 다시 로그인한 뒤 한 번 더
+    if (result.needLogin && (await tryLmsAutoLogin(false)).ok) result = await lms.refresh(cfg.lms || {});
     if (result.needLogin) {
       const c = loadConfig();
       c.lms = Object.assign({}, c.lms, { sessionValid: false });
       saveConfig(c);
-      return { needLogin: true, lms: c.lms };
+      return { needLogin: true, credBroken: lmsCredBroken, lms: c.lms };
     }
     if (result.error) return { error: result.error, lms: cfg.lms || null };
     const c = loadConfig();

@@ -10,11 +10,12 @@ const maskId = (v) => (isStudentId(v) ? v.trim().slice(0, 4) + '*'.repeat(Math.m
 function load(file) {
   try {
     const v = JSON.parse(fs.readFileSync(file, 'utf8'));
-    return { enabled: v.enabled !== false, id: isStudentId(v.id) ? v.id.trim() : '' };
-  } catch (e) { return { enabled: true, id: '' }; }   // 처음엔 켜짐(아직 기억한 학번 없음)
+    return { enabled: v.enabled !== false, id: isStudentId(v.id) ? v.id.trim() : '', autoLogin: v.autoLogin !== false };
+  } catch (e) { return { enabled: true, id: '', autoLogin: true }; }   // 처음엔 켜짐(아직 기억한 학번 없음)
 }
 function save(file, data) {
-  const value = { enabled: data.enabled !== false, id: data.enabled !== false && isStudentId(data.id) ? data.id.trim() : '' };
+  // autoLogin: LMS 자동 로그인(비밀번호는 lms-cred.js가 암호화해 따로 저장) — 이 파일에는 켜짐/꺼짐만
+  const value = { enabled: data.enabled !== false, id: data.enabled !== false && isStudentId(data.id) ? data.id.trim() : '', autoLogin: data.autoLogin !== false };
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = file + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(value));

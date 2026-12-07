@@ -1,6 +1,6 @@
 // ------------------------------------------------------------------
 // 충북대 LMS (Moodle + coursemos) 연동
-//  - 로그인은 사용자가 실제 LMS 창에서 직접. 앱은 비밀번호를 다루지 않는다.
+//  - 로그인은 사용자가 실제 LMS 창에서 직접. 자동 로그인을 켜면 그때 입력한 학번·비밀번호를 이 기기에만 암호화 저장(lms-cred.js)해 세션이 끊겼을 때 숨은 창에서 다시 로그인한다.
 //  - persist:lms 파티션에 세션 쿠키만 유지해 재사용.
 //  - 히든 창으로 페이지를 열어 렌더된 DOM을 파싱한다(공개 API 미사용).
 // ------------------------------------------------------------------
@@ -110,7 +110,7 @@ function openLoginWindow(opts = {}) {
     loginWin = new BrowserWindow({
       width: 500,
       height: 680,
-      title: 'LMS 로그인 (직접 로그인하세요)',
+      title: opts.title || 'LMS 로그인 (직접 로그인하세요)',
       autoHideMenuBar: true,
       alwaysOnTop: true,
       webPreferences: {
@@ -166,6 +166,55 @@ function openLoginWindow(opts = {}) {
       finish({ ok: true, closed: true });
     });
   });
+}
+
+// ---------- 자동 로그인 (이 기기에 암호화 저장한 학번·비밀번호로, 숨은 창에서) ----------
+// 결과: { ok:true } | { ok:false, reason:'bad-credentials' } (제출했는데 로그인 안 됨 → 호출측이 저장값을 지움)
+//       | { ok:false, reason:'network'|'no-form'|'timeout' } (학교 서버 문제 등 → 저장값 유지)
+function waitNextLoad(wc, ms) {
+  return new Promise((resolve) => {
+    let done = false;
+    const end = (v) => { if (done) return; done = true; clearTimeout(t); wc.removeListener('did-finish-load', ok); wc.removeListener('did-fail-load', fail); resolve(v); };
+    const ok = () => end('load');
+    const fail = (_e, code) => { if (code !== -3) end('fail'); };   // -3 = ERR_ABORTED(리다이렉트 중간)
+    const t = setTimeout(() => end('timeout'), ms);
+    wc.on('did-finish-load', ok); wc.on('did-fail-load', fail);
+  });
+}
+let autoLoginBusy = null;
+function autoLogin(id, pw) {
+  if (autoLoginBusy) return autoLoginBusy;   // 동시에 여러 번 부르면 한 번만 시도
+  autoLoginBusy = autoLoginOnce(id, pw).finally(() => { autoLoginBusy = null; });
+  return autoLoginBusy;
+}
+async function autoLoginOnce(id, pw) {
+  const w = new BrowserWindow({ show: false, webPreferences: { partition: PARTITION, contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false } });
+  const wc = w.webContents;
+  try {
+    try { await wc.loadURL(LMS_ORIGIN + '/login/index.php'); } catch (e) { if (!/ERR_ABORTED/.test(String(e && e.message))) return { ok: false, reason: 'network' }; }
+    if (!isLoginUrl(wc.getURL())) { await persistCookies(); return { ok: true, already: true }; }
+    const next = waitNextLoad(wc, 20000);
+    const submitted = await wc.executeJavaScript(`(function (id, pw) {
+      var u = document.querySelector('#input-username, input[name="username"]');
+      var p = document.querySelector('#input-password, input[name="password"]');
+      if (!u || !p || !u.form) return false;
+      u.value = id; p.value = pw;
+      var b = u.form.querySelector('button[type=submit], input[type=submit]');
+      if (b) b.click(); else u.form.submit();
+      return true;
+    })(${JSON.stringify(id)}, ${JSON.stringify(pw)})`, false).catch(() => false);
+    if (!submitted) return { ok: false, reason: 'no-form' };
+    const got = await next;
+    if (got === 'timeout') return { ok: false, reason: 'timeout' };
+    if (got === 'fail') return { ok: false, reason: 'network' };
+    await new Promise((r) => setTimeout(r, 300));
+    if (!isLoginUrl(wc.getURL())) { await persistCookies(); return { ok: true }; }
+    // 로그인 페이지에 그대로 남음: 세션이 살아 있으면 성공("이미 로그인" 안내), 아니면 아이디·비밀번호가 틀린 것
+    const s = await checkSession().catch(() => ({ valid: false }));
+    return s.valid ? { ok: true } : { ok: false, reason: 'bad-credentials' };
+  } finally {
+    if (!w.isDestroyed()) w.destroy();
+  }
 }
 
 // 이미 로그인된 세션으로 특정 페이지(과제 제출 등)를 실제 창으로 열기
@@ -564,4 +613,4 @@ function downloadToTempOnce(url) {
   });
 }
 
-module.exports = { openLoginWindow, openInSession, refresh, checkSession, dumpDebug, downloadToTemp, PARTITION };
+module.exports = { openLoginWindow, openInSession, autoLogin, refresh, checkSession, dumpDebug, downloadToTemp, PARTITION };
