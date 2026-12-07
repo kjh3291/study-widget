@@ -21,7 +21,11 @@ assert.equal(names.safeName('팀.pdf'.normalize('NFD')), '팀.pdf');
 let body = Buffer.from('first submission');
 const hash = b => crypto.createHash('sha1').update(b).digest('hex');
 const { preserveMaterial } = require('../material-history');
-const context = { wasDeletedFile: require('../deleted-files').wasDeletedFile, preserveMaterial, ...require('../material-dedupe'), fs, path, STUDECK_DIR: () => root, materialTarget: (course, kind) => require('../material-folders').resolveTarget(cfg, course, kind, root, s => s), MATERIAL_BACKUP_DIR: () => path.join(root, '.userData-backups'), safeName: s => s, sha1: hash, fetchMaterialBytes: async () => ({ body, filename: 'assignment.pdf' }) };
+// 내용 검사(material-check.js): 아래 기존 시나리오는 글자 본문을 쓰므로 끄고, 마지막에 켜서 따로 확인한다
+const realCheck = require('../material-check');
+let strictCheck = false;
+const context = { checkMaterial: (n, b) => (strictCheck ? realCheck.checkMaterial(n, b) : { ok: true }), writeAtomic: realCheck.writeAtomic,
+  wasDeletedFile: require('../deleted-files').wasDeletedFile, preserveMaterial, ...require('../material-dedupe'), fs, path, STUDECK_DIR: () => root, materialTarget: (course, kind) => require('../material-folders').resolveTarget(cfg, course, kind, root, s => s), MATERIAL_BACKUP_DIR: () => path.join(root, '.userData-backups'), safeName: s => s, sha1: hash, fetchMaterialBytes: async () => ({ body, filename: 'assignment.pdf' }) };
 vm.createContext(context);
 vm.runInContext(source.slice(source.indexOf('async function downloadMaterial('), source.indexOf("ipcMain.handle('lms-download'")), context);
 (async () => {
@@ -126,7 +130,31 @@ vm.runInContext(source.slice(source.indexOf('async function downloadMaterial('),
   const c3 = await context.downloadMaterial('cus', 'Algo', '', { mode: 'recheck', dest: c1.path });
   assert.equal(c3.missing, true); assert.equal(fs.existsSync(c1.path), false, '지운 파일은 다시 받지 않음');
   delete cfg.materialsRoot; delete cfg.materialsSubdirs; fs.rmSync(study, { recursive: true, force: true });
+  // 받은 내용 검사: 다른 파일이 섞여 들어오거나 LMS 오류 페이지면 저장하지 않고, 기존 파일도 그대로 둔다
+  strictCheck = true;
+  let fetchName = 'lecture.pdf';
+  context.fetchMaterialBytes = async () => ({ body, filename: fetchName });
+  body = Buffer.from('%PDF-1.7 real lecture');
+  const good = await context.downloadMaterial('chk', 'Check', '', { mode: 'new' });
+  assert.equal(good.ok, true);
+  body = Buffer.from('{ "nbformat": 4, "cells": [] }');   // 다른 항목의 과제 노트북이 섞여 들어옴
+  const wrong = await context.downloadMaterial('chk', 'Check', '', { mode: 'recheck', dest: good.path });
+  assert.equal(wrong.ok, false); assert.match(wrong.error, /mismatch/);
+  assert.equal(fs.readFileSync(good.path, 'utf8'), '%PDF-1.7 real lecture', '기존 수업자료는 그대로');
+  body = Buffer.from('<!DOCTYPE html><html><body>로그인이 필요합니다</body></html>');
+  const html = await context.downloadMaterial('chk2', 'Check', '', { mode: 'new' });
+  assert.equal(html.ok, false); assert.match(html.error, /html/);
+  // 교수님이 pptx를 pdf로 바꿔 올림: 기존 pptx를 덮어쓰지 않고 새 이름으로
+  fetchName = 'week1.pptx'; body = Buffer.from([0x50, 0x4b, 0x03, 0x04, 1, 2, 3]);
+  const ppt = await context.downloadMaterial('chk3', 'Check', '', { mode: 'new' });
+  fetchName = 'week1.pdf'; body = Buffer.from('%PDF-1.7 converted');
+  const pdf = await context.downloadMaterial('chk3', 'Check', '', { mode: 'recheck', dest: ppt.path });
+  assert.equal(pdf.ok, true); assert.notEqual(pdf.path, ppt.path); assert.equal(path.extname(pdf.path), '.pdf');
+  assert.deepEqual(fs.readFileSync(ppt.path), Buffer.from([0x50, 0x4b, 0x03, 0x04, 1, 2, 3]), 'pptx는 그대로');
+  assert.equal(fs.readdirSync(path.dirname(good.path)).some(n => n.endsWith('.studeck-part')), false, '임시 파일이 남지 않음');
+  strictCheck = false;
   console.log('PASS: IME Enter adds once; same-name resubmission replaces with backup; same-name lecture files from different LMS items saved separately; every refresh checks assignments');
   console.log('PASS: 수업자료 중복 저장 방지 — 같은 내용이면 사본을 만들지 않음, 같이 쓰는 파일은 덮어쓰지 않음, 과목 폴더 안에서 옮긴 파일은 따라감');
   console.log('PASS: 사용자가 고른 저장 위치 — 그 폴더에 받기, 지운 파일 다시 안 받기, 이전 판은 기기 백업');
+  console.log('PASS: 받은 내용 검사 — 다른 형식이 섞이거나 LMS 오류 페이지면 저장 안 함(기존 파일 유지), 확장자가 바뀌면 새 이름으로');
 })().finally(() => fs.rmSync(root, { recursive: true, force: true })).catch(e => { console.error(e); process.exitCode = 1; });

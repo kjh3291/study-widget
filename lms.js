@@ -501,19 +501,42 @@ async function dumpDebug(prev) {
 // 로그인 세션(persist:lms)의 실제 브라우저 다운로드로 파일을 '임시 경로'에 받기.
 // ubfile 처럼 view.php가 '첨부 다운로드'로만 파일을 주는 경우(net.request로는 강좌로 튕김) 사용.
 // 호출측(main)이 임시파일을 읽어 해시 비교 후 최종 위치에 저장/덮어쓰기 결정.
+// 한 번에 하나씩만 받는다. 세션의 will-download는 세션 전체 이벤트라, 겹치면 다른 항목의 파일을 가져올 수 있다.
+let dlQueue = Promise.resolve();
+// 숨은 다운로드 창들(webContents id). 끝난 창에서 늦게 시작된 다운로드는 취소한다(다음 항목 자리에 저장되지 않게)
+const dlWindows = new Map();   // id → 'active' | 'done'
+let dlGuardOn = false;
+function ensureDlGuard(ses) {
+  if (dlGuardOn) return; dlGuardOn = true;
+  ses.on('will-download', (event, item, wc) => {
+    let id = null; try { id = wc ? wc.id : null; } catch (e) {}
+    const state = id != null && dlWindows.get(id);
+    if (state === 'done') { try { event.preventDefault(); item.cancel(); } catch (e) {} }
+  });
+}
 function downloadToTemp(url) {
+  const run = dlQueue.then(() => downloadToTempOnce(url));
+  dlQueue = run.catch(() => {});
+  return run;
+}
+function downloadToTempOnce(url) {
   return new Promise((resolve) => {
     const path = require('path');
     const os = require('os');
     const ses = lmsSession();
-    let settled = false, downloading = false, win = null;
+    ensureDlGuard(ses);
+    let settled = false, downloading = false, win = null, wcId = null;
     const finish = (r) => {
       if (settled) return; settled = true;
       try { ses.removeListener('will-download', onWill); } catch (e) {}
+      if (wcId != null) { dlWindows.set(wcId, 'done'); setTimeout(() => dlWindows.delete(wcId), 10 * 60 * 1000); }
       try { if (win && !win.isDestroyed()) win.destroy(); } catch (e) {}
       resolve(r);
     };
-    const onWill = (event, item) => {
+    const onWill = (event, item, wc) => {
+      // 이 숨은 창에서 시작된 다운로드만 받는다(사용자가 LMS 창에서 직접 받는 파일·다른 항목의 늦은 다운로드 제외)
+      let id = null; try { id = wc ? wc.id : null; } catch (e) {}
+      if (id !== wcId || settled) return;
       downloading = true;
       try {
         const name = (item.getFilename() || 'file').replace(/[\\/:*?"<>|]/g, ' ').replace(/\s+/g, ' ').trim() || 'file';
@@ -524,6 +547,7 @@ function downloadToTemp(url) {
     };
     ses.on('will-download', onWill);
     win = new BrowserWindow({ show: false, webPreferences: { partition: PARTITION, contextIsolation: true, nodeIntegration: false, sandbox: true } });
+    wcId = win.webContents.id; dlWindows.set(wcId, 'active');
     win.webContents.on('did-finish-load', () => setTimeout(() => { if (!downloading) finish({ ok: false, error: 'no-download' }); }, 2500));
     win.loadURL(url).catch(() => {});
     setTimeout(() => { if (!downloading) finish({ ok: false, error: 'timeout' }); }, 30000);

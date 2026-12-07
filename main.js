@@ -13,6 +13,7 @@ const { preserveMaterial, archiveGitChanges } = require('./material-history');
 const { preserveIncomingDeletions, wasDeletedFile } = require('./deleted-files');
 const { untrackLocalMaterials, filterIncomingMaterials } = require('./local-materials');
 const { findSameFile, freePath } = require('./material-dedupe');
+const { checkMaterial, writeAtomic } = require('./material-check');
 const lmsRemember = require('./lms-remember');
 const { setupUpdater } = require('./updater');
 const { resolveTarget } = require('./material-folders');
@@ -354,6 +355,9 @@ async function downloadMaterial(url, course, title, opts) {
   opts = opts || {};
   const got = await fetchMaterialBytes(url, title);
   if (!got || !got.body) return { url, ok: false, error: 'download-fail' };
+  // 받은 게 정말 그 파일인지: LMS 오류 페이지(HTML)·확장자와 다른 형식이면 저장하지 않는다(material-check.js)
+  const check = checkMaterial(got.filename, got.body);
+  if (!check.ok) return { url, ok: false, error: 'bad-content:' + check.reason, detected: check.kind };
   const sig = sha1(got.body);
   const isAssign = opts.kind === 'assign';
   // 저장 위치: 기본(Studeck/과목/수업자료·과제) 또는 사용자가 고른 폴더(material-folders.js)
@@ -363,6 +367,10 @@ async function downloadMaterial(url, course, title, opts) {
   // 같은 경로를 두 항목이 번갈아 덮어쓰면 매번 '바뀜'으로 다시 받고 이전 자료가 쌓이기 때문
   const avoid = new Set((opts.avoid || []).map((p) => path.resolve(p).toLowerCase()));
   let dest = opts.mode === 'recheck' && opts.dest ? opts.dest : path.join(dir, got.filename);
+  // 다시 확인했는데 받은 파일의 확장자가 기존 파일과 다르면(예: pptx → pdf로 바꿔 올림) 기존 파일을 덮어쓰지 않고 새 이름으로 받는다
+  if (opts.mode === 'recheck' && opts.dest && path.extname(opts.dest).toLowerCase() !== path.extname(got.filename).toLowerCase()) {
+    dest = freePath(dir, got.filename, avoid);
+  }
   if (opts.mode !== 'recheck' && avoid.has(path.resolve(dest).toLowerCase())) dest = freePath(dir, got.filename, avoid);
   const result = (p, extra) => ({ url, ok: true, path: p, filename: path.basename(p), sig, changed: false, ...extra });
   try {
@@ -375,7 +383,8 @@ async function downloadMaterial(url, course, title, opts) {
     // 수업자료: 내용이 똑같은 파일이 과목 폴더 안에 이미 있으면 새로 쓰지 않고 그 파일을 가리킨다(중복 저장 방지).
     // 다른 항목이 쓰는 파일(avoid)과 같으면 same=true — 나중에 그 항목의 파일을 덮어쓰지 않도록 화면 쪽 기록에 표시한다
     if (!isAssign) {
-      const found = findSameFile(courseDir, got.body, sha1, { skipTop: ['과제'] });   // 내 제출물(과제)은 수업자료로 치지 않음
+      const assignDir = path.basename(materialTarget(course, 'assign').dir);   // 사용자가 과제 폴더 이름을 바꿨을 수도 있음
+      const found = findSameFile(courseDir, got.body, sha1, { skipTop: ['과제', assignDir] });   // 내 제출물(과제)은 수업자료로 치지 않음
       if (found) return result(found, { existed: true, same: avoid.has(path.resolve(found).toLowerCase()) });
     }
     // 사용자가 고른 폴더: 옮기거나 지운 파일은 다시 만들지 않는다(사용자가 정리한 것)
@@ -385,8 +394,7 @@ async function downloadMaterial(url, course, title, opts) {
     // 다른 항목과 함께 쓰던 파일인데 이 항목 내용만 달라졌으면, 그 파일을 덮어쓰지 않고 새 이름으로 따로 저장
     if (existed && opts.shared && !isAssign) {
       const own = freePath(dir, got.filename, avoid);
-      fs.mkdirSync(path.dirname(own), { recursive: true });
-      fs.writeFileSync(own, got.body);
+      writeAtomic(own, got.body);
       return result(own, { changed: true });
     }
     if (existed && isAssign) {
@@ -400,8 +408,7 @@ async function downloadMaterial(url, course, title, opts) {
       fs.mkdirSync(backup, { recursive: true });
       fs.writeFileSync(path.join(backup, oldSig.slice(0, 12) + '-' + path.basename(dest)), old);
     } else if (existed && !isAssign) preserveMaterial(STUDECK_DIR(), path.relative(STUDECK_DIR(), dest), fs.readFileSync(dest));
-    fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.writeFileSync(dest, got.body);
+    writeAtomic(dest, got.body);
     return result(dest, { changed: existed });
   } catch (e) { return { url, ok: false, error: String(e && e.message || e) }; }
 }
