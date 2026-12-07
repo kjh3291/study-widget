@@ -177,6 +177,25 @@ CREATE TABLE IF NOT EXISTS inquiries (
   updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS inquiries_status ON inquiries (status, created_at);
+-- 동아리 강의평(익명 표시): 한 사람이 같은 과목·교수에 하나. 탈퇴 계정이 지워지면 함께 지운다.
+CREATE TABLE IF NOT EXISTS course_reviews (
+  id            SERIAL PRIMARY KEY,
+  user_id       INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  course_key    TEXT NOT NULL,                     -- 띄어쓰기·분반을 뺀 비교용 이름
+  course_name   TEXT NOT NULL,
+  professor_key TEXT NOT NULL DEFAULT '',
+  professor     TEXT NOT NULL DEFAULT '',
+  term          TEXT NOT NULL,                     -- '2026-2' (들은 학기)
+  rating        SMALLINT NOT NULL,                 -- 1~5
+  difficulty    SMALLINT NOT NULL,                 -- 1 쉬움 ~ 3 어려움
+  workload      SMALLINT NOT NULL,                 -- 1 과제 적음 ~ 3 많음
+  grading       SMALLINT NOT NULL,                 -- 1 학점 후함 ~ 3 깐깐
+  body          TEXT NOT NULL,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (user_id, course_key, professor_key)
+);
+CREATE INDEX IF NOT EXISTS course_reviews_course ON course_reviews (course_key, updated_at);
 CREATE TABLE IF NOT EXISTS media (
   sha256      TEXT PRIMARY KEY,
   mime        TEXT NOT NULL,
