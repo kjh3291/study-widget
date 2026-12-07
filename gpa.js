@@ -75,16 +75,18 @@ function report(grades) {
   return { total, major, byTerm };
 }
 
-// 평점 → 뱃지 그림(assets/badges/*.png). 과목 하나의 성적이면 글자 그대로, 평균이면 가장 가까운 등급.
+// 뱃지 그림(assets/badges/<등급>.png): A+ A0 B+ B0 C+ C0 D+ D0 F P NP 11종.
+// 과목 하나의 성적이면 그 등급 그대로, 평균(숫자)이면 가장 가까운 등급(0.5 간격의 가운데에서 올림).
+const STEPS = [[4.25, 'A+'], [3.75, 'A0'], [3.25, 'B+'], [2.75, 'B0'], [2.25, 'C+'], [1.75, 'C0'], [1.25, 'D+'], [0.75, 'D0']];
 function badgeFor(gradeOrGpa) {
   if (typeof gradeOrGpa === 'number') {
-    const v = gradeOrGpa;
-    return v >= 4.25 ? 'A+' : v >= 3.75 ? 'A' : v >= 2.75 ? 'B' : v >= 1.75 ? 'C' : v >= 0.75 ? 'D' : 'F';
+    if (!Number.isFinite(gradeOrGpa)) return '';
+    const hit = STEPS.find(([min]) => gradeOrGpa >= min);
+    return hit ? hit[1] : 'F';
   }
-  const g = normGrade(gradeOrGpa);
-  if (!g || g === 'P' || g === 'NP') return '';
-  return g === 'A+' ? 'A+' : g[0];
+  return normGrade(gradeOrGpa);
 }
+const badgeSrc = (badge) => (badge ? `assets/badges/${encodeURIComponent(badge)}.png` : '');
 
 // LMS 강좌 목록으로 이번 학기 과목 채우기: 이미 있는 과목(이름 같음)은 성적·직접 고친 학점을 그대로 두고, 새 과목만 추가.
 // infoByName: { 과목명: { credits, major } } (LMS 강의계획서에서 읽은 값). 학점을 못 읽은 과목(비교과 강좌 등)은 넣지 않는다.
@@ -112,7 +114,7 @@ function syncTermCourses(grades, term, courseNames, infoByName = {}) {
 }
 function hash(s) { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.codePointAt(0)) >>> 0; return h.toString(36); }
 
-const api = { POINTS, GRADES, normGrade, normCredits, parseCredits, parseSyllabusInfo, summarize, report, badgeFor, currentTerm, termLabel, termSortKey, syncTermCourses };
+const api = { POINTS, GRADES, normGrade, normCredits, parseCredits, parseSyllabusInfo, summarize, report, badgeFor, badgeSrc, currentTerm, termLabel, termSortKey, syncTermCourses };
 if (typeof module !== 'undefined') module.exports = api;
 if (typeof window !== 'undefined') window.Gpa = api;
 })();
