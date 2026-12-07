@@ -41,6 +41,7 @@ const state = {
   timetableFull: [],  // 시간표 subjects(name+times) — 강의계획서·직접 입력(출석에도 사용)
   attendance: { semesterStart: '', overrides: {} },  // 주차별 출석
   readIds: [],  // 읽은 공지/과제 id
+  noticeTodo: { courses: {}, seen: [] },  // 과목별 공지 → 할 일 (courses: 켠 과목, seen: 이미 처리한 공지 id)
   starredLms: [],  // 별표한 LMS 과제 id
   notifyPrefs: { morningHour: 8, deadlineAlerts: true },
   expandedTodos: {},  // 서브태스크 펼침 상태 (인메모리)
@@ -411,7 +412,7 @@ function openSyncConflicts() {
   const ov = document.createElement('div'); ov.id = 'sync-conflicts';
   ov.style.cssText = 'position:absolute;inset:0;z-index:40;background:var(--bg);padding:16px;overflow:auto;font-size:12px;';
   ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', '동기화 충돌 확인');
-  const names = { todos: '할 일', events: '일정', focus: '집중 기록', attendance: '출석', readIds: '읽은 공지', starredLms: '중요 과제', lmsDone: '완료 과제', subjects: '과목', identifier: '시간표 공유 링크', timetableFull: '시간표', timetableSource: '시간표 입력 방식', newMaterials: '새 자료', notifyState: '알림 기록', notifyPrefs: '알림 설정', theme: '테마', clockFormat: '시계 표시', focusGoalMin: '집중 목표', focusDayStart: '집중 날짜 기준', rolloverOverdue: '지난 할 일 이월', lmsAuto: 'LMS 자동 갱신', autoDownload: '자료 자동 다운로드', matCourses: '자료 수집 과목', opacity: '투명도', alwaysOnTop: '항상 위에 표시', text: '내용', title: '제목', done: '완료 여부', due: '마감일', dueTime: '마감 시간', subject: '과목', starred: '중요 표시', repeat: '반복', subs: '세부 할 일', start: '시작', end: '종료', sessions: '공부 기록', minutes: '공부 시간', morningHour: '아침 알림 시간', deadlineAlerts: '마감 알림', professor: '교수', times: '수업 시간', place: '강의실', name: '이름' };
+  const names = { todos: '할 일', events: '일정', focus: '집중 기록', attendance: '출석', readIds: '읽은 공지', starredLms: '중요 과제', lmsDone: '완료 과제', subjects: '과목', identifier: '시간표 공유 링크', timetableFull: '시간표', timetableSource: '시간표 입력 방식', newMaterials: '새 자료', notifyState: '알림 기록', notifyPrefs: '알림 설정', theme: '테마', clockFormat: '시계 표시', focusGoalMin: '집중 목표', focusDayStart: '집중 날짜 기준', rolloverOverdue: '지난 할 일 이월', lmsAuto: 'LMS 자동 갱신', autoDownload: '자료 자동 다운로드', matCourses: '자료 수집 과목', noticeTodo: '공지 할 일 과목', opacity: '투명도', alwaysOnTop: '항상 위에 표시', text: '내용', title: '제목', done: '완료 여부', due: '마감일', dueTime: '마감 시간', subject: '과목', starred: '중요 표시', repeat: '반복', subs: '세부 할 일', start: '시작', end: '종료', sessions: '공부 기록', minutes: '공부 시간', morningHour: '아침 알림 시간', deadlineAlerts: '마감 알림', professor: '교수', times: '수업 시간', place: '강의실', name: '이름' };
   const text = syncCompareText;
   ov.innerHTML = '<h2 style="font-size:15px">양쪽 변경 비교</h2><p>선택하기 전에는 자동으로 덮어쓰지 않습니다. 파일은 두 버전을 모두 보관할 수도 있습니다.</p>';
   const choices = {};
@@ -636,6 +637,7 @@ function activeItems() {
     if (t.skipped) return;  // '넘김' 처리한 할 일은 활성 목록에서 제외
     items.push({
       kind: 'todo', id: t.id, text: t.text, subject: t.subject || null, due: t.due, time: t.dueTime, done: t.done, starred: !!t.starred, repeat: t.repeat || null, subs: t.subs || [], origDue: t.origDue || null, deferCount: t.deferCount || 0,
+      noticeUrl: t.noticeUrl || null,
     });
   });
   const asg = (state.lms && state.lms.assignments) || [];
@@ -702,7 +704,7 @@ function todoRow(it, showSubj) {
   return `<article class="sd-task todo ${it.done ? 'done' : ''}" data-id="${it.id}" data-kind="todo">
     <div class="sd-task-main"><label class="sd-check"><input type="checkbox" class="check" data-toggle="${it.id}" ${it.done ? 'checked' : ''}/><span class="sd-sr-only">${title} 완료</span></label>
       <div class="sd-grow"><div class="sd-task-title todo-text" data-edit="${it.id}" title="더블클릭해 수정">${title}</div>
-        ${subj || badge || defer || rep || subsBadge ? `<div class="sd-task-badges">${subj}${badge}${defer}${rep}${subsBadge}</div>` : ''}</div>
+        ${subj || badge || defer || rep || subsBadge || it.noticeUrl ? `<div class="sd-task-badges">${subj}${badge}${defer}${rep}${subsBadge}${it.noticeUrl ? `<button type="button" class="sd-badge" data-opennotice="${it.id}" title="LMS 공지 바로 열기 (다 읽고 체크하면 사라져요)">${ico('external-link')}공지 보기</button>` : ''}</div>` : ''}</div>
       <button type="button" class="sd-btn sd-btn-ghost sd-btn-icon sd-task-star star ${it.starred ? 'on' : ''}" data-star="${it.id}" aria-label="중요 표시" aria-pressed="${!!it.starred}">${ico('star')}</button></div>
     <div class="sd-task-actions"><button type="button" class="sd-btn sd-btn-small sd-btn-ghost" data-addsub="${it.id}">${ico('list-plus')}하위 할 일</button>${play}
       <button type="button" class="sd-btn sd-btn-ghost sd-btn-icon" data-del="${it.id}" aria-label="할 일 삭제">${ico('trash-2')}</button></div>
@@ -1121,6 +1123,47 @@ function fmtSync(ts) {
   const d = new Date(ts);
   return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
+// ---------- 과목별 공지 → 할 일 ----------
+// 과목마다 켜 두면, 켠 뒤에 새로 올라온(아직 안 읽은) 공지를 오늘 할 일로 넣는다. 할 일의 '공지 보기'로 바로 읽고,
+// 할 일은 사용자가 체크해야 사라진다(읽기만 해서는 그대로). 켤 때 이미 있던 공지는 넣지 않는다(seen 기준선).
+// 두 기기가 같은 공지로 할 일을 만들어도 id가 같아 동기화에서 하나로 합쳐진다.
+const noticeTodoId = (nid) => 'ntc-' + [...String(nid)].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 7).toString(36);
+function noticeTodoOn(cn) { return !!((state.noticeTodo && state.noticeTodo.courses) || {})[cn]; }
+function setNoticeTodo(cn, on) {
+  const nt = { courses: {}, seen: [], ...(state.noticeTodo || {}) };
+  nt.courses = { ...nt.courses };
+  if (on) {
+    nt.courses[cn] = true;
+    const ids = ((state.lms && state.lms.courseNotices) || []).filter((n) => cleanCourse(n.courseName) === cn).map((n) => n.id).filter(Boolean);
+    nt.seen = [...new Set([...(nt.seen || []), ...ids])].slice(-2000);
+  } else delete nt.courses[cn];
+  state.noticeTodo = nt; persist({ noticeTodo: nt }); renderLms();
+}
+function syncNoticeTodos() {
+  const nt = state.noticeTodo || {}, courses = nt.courses || {};
+  if (!Object.keys(courses).length) return 0;
+  const seen = new Set(nt.seen || []); let added = 0;
+  ((state.lms && state.lms.courseNotices) || []).forEach((n) => {
+    const cn = cleanCourse(n.courseName);
+    if (!n.id || !courses[cn] || seen.has(n.id)) return;
+    seen.add(n.id);
+    if (isRead(n.id)) return;   // 이미 읽은 공지는 넣지 않음
+    const id = noticeTodoId(n.id);
+    if (state.todos.some((t) => t.id === id)) return;
+    state.todos.push({ id, text: '[공지] ' + n.title, subject: cn, due: todayStr(), done: false, doneAt: null, createdAt: Date.now(), noticeId: n.id, noticeUrl: n.url });
+    added++;
+  });
+  state.noticeTodo = { ...nt, seen: [...seen].slice(-2000) };
+  persist({ noticeTodo: state.noticeTodo });
+  if (added) saveTodos();
+  return added;
+}
+function openNoticeTodo(id) {
+  const t = state.todos.find((x) => x.id === id); if (!t || !t.noticeUrl) return;
+  markRead(t.noticeId); window.api.lmsOpen(t.noticeUrl); updateLmsBadge();
+  if (currentTab === 'lms') renderLms();
+}
+
 function allNotices() {
   const l = state.lms || {};
   return [...(l.courseNotices || []), ...(l.generalNotices || []), ...(l.notices || [])];
@@ -1173,6 +1216,7 @@ function renderLms() {
         ${hasUnread ? '<span class="unread-dot"></span>' : ''}
         ${dueChipHtml(window.LmsNotices && LmsNotices.nearestChip(byCourse[cn], todayStr()))}
         <span class="acc-count">${byCourse[cn].length}</span>
+        <button class="mini-read nt-toggle ${noticeTodoOn(cn) ? 'on' : ''}" data-noticetodo="${escapeHtml(cn)}" aria-pressed="${noticeTodoOn(cn)}" title="${noticeTodoOn(cn) ? '새 공지를 할 일에 넣는 중 — 눌러서 끄기' : '이 과목에 새 공지가 올라오면 할 일에 넣기'}">${noticeTodoOn(cn) ? '할 일 ✓' : '할 일로'}</button>
         ${courseUrlByName[cn] ? `<button class="mini-read" data-gocourse="${escapeHtml(courseUrlByName[cn])}" title="과목 페이지 열기">바로가기</button>` : ''}
         ${hasUnread ? `<button class="mini-read" data-readcourse="${escapeHtml(cn)}" title="이 과목 공지 모두 읽음">읽음</button>` : ''}
         <span class="acc-caret ${open ? 'open' : ''}">${ICO.chevD}</span>
@@ -1343,6 +1387,8 @@ async function doLmsRefresh(silent) {
   ((state.lms && state.lms.assignments) || []).forEach((a) => { prevAssignById[a.id] = a; });
   state.lms = res.lms;
   detectLmsSubmissions(prevAssignById);
+  const noticeTodos = syncNoticeTodos();
+  if (noticeTodos) showToast(`새 공지 ${noticeTodos}개를 오늘 할 일에 넣었어요`);
   await downloadNewMaterials(!silent);
 
   const notices = allNotices();
@@ -1837,6 +1883,8 @@ function onTodoListClick(e) {
     return;
   }
   if (open) { window.api.lmsOpen(open.dataset.open); return; }
+  const openNotice = e.target.closest('[data-opennotice]');
+  if (openNotice) { openNoticeTodo(openNotice.dataset.opennotice); return; }
   // 할 일 칸을 클릭하면 아래 동작(하위 할 일·집중·삭제 등)을 펼친다. 마우스가 칸 밖으로 나가면 자동으로 접힘
   if (e.detail > 1 || e.target.closest('button, a, input, label, textarea, select, [contenteditable]')) return;   // 더블클릭(제목 수정)은 펼침 토글 안 함
   const row = e.target.closest('.sd-task');
@@ -2040,6 +2088,8 @@ function openMatCoursesPopover(anchor) {
 $('lms-content').addEventListener('click', (e) => {
   const go = e.target.closest('[data-gocourse]');
   if (go) { window.api.lmsOpen(go.dataset.gocourse); return; }
+  const nt = e.target.closest('[data-noticetodo]');
+  if (nt) { const cn = nt.dataset.noticetodo, on = !noticeTodoOn(cn); setNoticeTodo(cn, on); showToast(on ? `${cn}: 새 공지가 올라오면 할 일에 넣을게요` : `${cn}: 공지를 할 일에 넣지 않아요`); return; }
   if (e.target.closest('#matset')) { openMatCoursesPopover(e.target.closest('#matset')); return; }
   const mf = e.target.closest('[data-matfolder]');
   if (mf) { window.api.openStudeckFolder('materials', mf.dataset.matfolder); return; }
@@ -2797,6 +2847,7 @@ if (IS_LAB) {
   state.autoDownload = cfg.autoDownload !== false;
   $('inp-autodl').checked = state.autoDownload;
   state.matCourses = (cfg.matCourses && typeof cfg.matCourses === 'object') ? cfg.matCourses : {};
+  state.noticeTodo = (cfg.noticeTodo && typeof cfg.noticeTodo === 'object') ? { courses: {}, seen: [], ...cfg.noticeTodo } : { courses: {}, seen: [] };
   state.clockFormat = ['h', 'hm', 'hms'].includes(cfg.clockFormat) ? cfg.clockFormat : 'hms';
   applyClockFormat();
   state.focusGoalMin = (typeof cfg.focusGoalMin === 'number' && cfg.focusGoalMin > 0) ? cfg.focusGoalMin : 120;
