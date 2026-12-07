@@ -710,7 +710,7 @@ function todoRow(it, showSubj) {
 }
 function subPanel(it) {
   const subs = it.subs || [];
-  const rows = subs.map((s, i) => `<div class="sub ${s.done ? 'done' : ''}"><input type="checkbox" class="check sub-check" data-subtoggle="${it.id}:${i}" ${s.done ? 'checked' : ''}/><span class="sub-text">${escapeHtml(s.text)}</span><span class="x" data-subdel="${it.id}:${i}">${ICO.x}</span></div>`).join('');
+  const rows = subs.map((s, i) => `<div class="sub ${s.done ? 'done' : ''}"><input type="checkbox" class="check sub-check" data-subtoggle="${it.id}:${i}" ${s.done ? 'checked' : ''}/><span class="sub-text" data-subedit="${it.id}:${i}" title="더블클릭해서 고치기">${escapeHtml(s.text)}</span><span class="x" data-subdel="${it.id}:${i}">${ICO.x}</span></div>`).join('');
   const adder = state.subAddOpen === it.id
     ? `<input type="text" class="sub-input" data-subadd="${it.id}" placeholder="하위 항목 입력 후 Enter" autocomplete="off"/>`
     : `<button class="sub-addbtn" data-subaddbtn="${it.id}">＋ 하위 항목 추가</button>`;
@@ -1896,9 +1896,32 @@ function startEditTodo(id) {
   inp.addEventListener('blur', () => commit(true));
 }
 $('todo-list').addEventListener('dblclick', (e) => {
+  const se = e.target.closest('[data-subedit]'); if (se) return startEditSub(se);
   const ed = e.target.closest('[data-edit]'); if (!ed) return;
   startEditTodo(ed.dataset.edit);
 });
+$('mini-list').addEventListener('dblclick', (e) => { const se = e.target.closest('[data-subedit]'); if (se) startEditSub(se); });
+// 하위 할 일 고치기: 글자를 더블클릭 → 그 자리에서 입력, Enter·바깥 클릭이면 저장, Esc면 취소(비우면 그대로 둠)
+function startEditSub(span) {
+  const [id, i] = span.dataset.subedit.split(':');
+  const t = state.todos.find((x) => x.id === id); const s = t && t.subs && t.subs[+i];
+  if (!s || span.querySelector('input')) return;
+  const inp = document.createElement('input');
+  inp.type = 'text'; inp.className = 'sub-input'; inp.value = s.text; inp.autocomplete = 'off';
+  span.replaceWith(inp); inp.focus(); inp.select();
+  let closed = false;
+  const close = (save) => {
+    if (closed) return; closed = true;
+    const v = inp.value.trim();
+    if (save && v && v !== s.text) { s.text = v; saveTodos(); }
+    rerenderTodoAreas();
+  };
+  inp.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' && !ev.isComposing && ev.keyCode !== 229) { ev.preventDefault(); close(true); }
+    else if (ev.key === 'Escape') { ev.preventDefault(); close(false); }
+  });
+  inp.addEventListener('blur', () => close(true));
+}
 // 우클릭 컨텍스트 메뉴 (노션풍)
 function placeAtCursor(x, y) {
   const app = $('app'), br = app.getBoundingClientRect();
