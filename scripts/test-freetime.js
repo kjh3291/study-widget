@@ -59,3 +59,30 @@ console.log('PASS: 공강 매칭 — 공강 구간(겹친 수업 합치기·30�
   assert.deepEqual(F.upcomingClasses(tt, kst2(9, 52), 10, '2026-03-02'), [], '개강 16주 지나면(방학) 안 알림');
   console.log('PASS: 수업 시작 알림 — 10분 안에 시작하는 수업만, 같은 수업 한 번만, 방학에는 안 알림');
 }
+
+// ---------- 화면용 묶음 ----------
+assert.equal(F.weekText(450), '주 7시간 30분'); assert.equal(F.weekText(45), '주 45분'); assert.equal(F.untilText(900), '~15:00까지');
+assert.equal(F.proposeText({ day: 0, start: 780, end: 900 }), '월 13:00–15:00 어때요?');
+// 설정: 잘못된 값은 기본값
+assert.deepEqual(F.sanitizePrefs({ days: [9, 'x'], from: 600, to: 620, minLen: 7 }), F.DEFAULTS);
+assert.deepEqual(F.sanitizePrefs({ days: [4, 0, 0], from: 600, to: 1200, minLen: 60 }), { days: [0, 4], from: 600, to: 1200, minLen: 60 });
+assert.equal(F.isDefault({}), true); assert.equal(F.isDefault({ minLen: 60 }), false);
+{
+  const mem = [
+    { id: 9, name: '나', timetable: me },
+    { id: 2, name: '친구본명', nickname: '친구', avatar: 'a'.repeat(64), online: true, timetable: friend },
+    { id: 3, name: '비공개', timetable: null },
+  ];
+  const v = F.buildView({ myTimetable: me, members: mem, meId: 9, meShared: false, now: Date.UTC(2026, 11, 7, 5, 0) /* 월 14:00 KST */ });
+  assert.equal(v.state, 'ok'); assert.equal(v.publicCount, 1, '나와 비공개 회원은 빠짐'); assert.equal(v.meShared, false);
+  assert.equal(v.matches[0].name, '친구', '닉네임 우선'); assert.equal(v.matches[0].online, true);
+  assert.equal(v.freeNow[0].untilText, '~18:00까지');
+  assert.equal(v.matches[0].byDay.length, 5); assert.equal(v.matches[0].byDay[0].blocks[0].text, '14:00–18:00');
+  assert.ok(!JSON.stringify(v).includes('"D"') && !JSON.stringify(v).includes('timetable'), '남의 과목 이름·시간표는 결과에 없음');
+  assert.equal(F.buildView({ myTimetable: [], members: mem, meId: 9 }).state, 'no-my-timetable');
+  assert.equal(F.buildView({ myTimetable: me, members: [mem[0], mem[2]], meId: 9 }).state, 'no-public');
+  const g = F.groupFree(me, mem, [2], { days: [0] });
+  assert.deepEqual(g.map((b) => b.text), ['월 14:00–18:00']); assert.equal(g[0].lenText, '4시간'); assert.equal(g[0].propose, '월 14:00–18:00 어때요?');
+  assert.deepEqual(F.groupFree(me, mem, [3]), [], '비공개 회원만 고르면 없음');
+}
+console.log('PASS: 공강 화면 값 — 닉네임·접속·요일별 겹침, 나·비공개 제외, 남의 과목 이름 없음, 기준 설정 확인, 여러 명 공통·채팅 제안 글');

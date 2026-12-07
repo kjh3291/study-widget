@@ -449,12 +449,43 @@
   }
   function memberDetail(id) {
     const m = S.members.find(x => x.id === id); if (!m) return;
-    const days = ['', '월', '화', '수', '목', '금', '토', '일'];
+    const days = '월화수목금토일', hm5 = v => window.FreeTime ? FreeTime.hm(Number(v) * 5) : v;
     sheet(m.nickname || m.name, `<div class="profile-card">${avatarHtml(m.nickname || m.name, m.avatar, 'avatar lg')}
       <b>${escapeHtml(m.nickname || m.name)}</b>${m.nickname ? `<small>${escapeHtml(m.name)}</small>` : ''}<span class="profile-badges">${window.Roles ? Roles.badges(m.role, m.position) : ''}</span>
       ${m.bio ? `<p>${escapeHtml(m.bio)}</p>` : ''}</div>
       ${m.study ? `<div class="set-block"><span class="set-label">오늘 공부</span><span>${m.study.todayMinutes}분</span></div>` : ''}
-      ${m.timetable?.length ? `<div class="set-block"><span class="set-label">시간표</span>${m.timetable.map(c => `<div class="set-hint">${escapeHtml(c.name)} · ${(c.times || []).map(t => `${days[t.day] || t.day} ${t.start}~${t.end}`).join(', ')}</div>`).join('')}</div>` : ''}`);
+      ${m.timetable?.length ? `<div class="set-block"><span class="set-label">시간표</span>${m.timetable.map(c => `<div class="set-hint">${escapeHtml(c.name)} · ${(c.times || []).map(t => `${days[t.day] ?? t.day} ${hm5(t.start)}~${hm5(t.end)}`).join(', ')}</div>`).join('')}</div>` : ''}`);
+  }
+
+
+  // ---------- 공강 매칭(데이터 연결만 — 화면은 GPT 5차 디자인 후 붙인다) ----------
+  const FT_PREFS_KEY = 'studeck.freetimePrefs';
+  const freeTimePrefs = () => { try { return FreeTime.sanitizePrefs(JSON.parse(localStorage.getItem(FT_PREFS_KEY) || 'null')); } catch { return FreeTime.sanitizePrefs(); } };
+  function setFreeTimePrefs(p) {
+    const v = FreeTime.sanitizePrefs(p);
+    if (FreeTime.isDefault(v)) localStorage.removeItem(FT_PREFS_KEY); else localStorage.setItem(FT_PREFS_KEY, JSON.stringify(v));
+    return v;
+  }
+  // 공강 화면 한 장의 값(FreeTime.buildView 결과). 회원은 /profiles, 내 공개 여부는 /me/profile.
+  async function freeTimeData({ reload = true } = {}) {
+    await ensureMe();
+    const [, p] = await Promise.all([reload || !S.members.length ? loadMembers() : null, C.call('GET', '/me/profile')]);
+    const members = S.members.map(m => ({ ...m, online: m.online || C.state.online.has(m.id) }));
+    return FreeTime.buildView({ myTimetable: state.timetableFull, members, meId: S.me?.id, meShared: !!p?.profile?.showTimetable, prefs: freeTimePrefs(), now: Date.now() });
+  }
+  const groupFreeTime = ids => FreeTime.groupFree(state.timetableFull, S.members, ids, freeTimePrefs());
+  // "이 시간으로 채팅방에 제안": 방(기본 전체방)을 열고 입력칸에 글만 채운다. 보내기는 사용자가.
+  async function prefillChat(text, roomId) {
+    if (!S.rooms.length) await loadRooms();
+    const room = roomId ? S.rooms.find(r => r.id === roomId) : S.rooms.find(r => r.kind === 'all');
+    if (!room) return showToast('채팅방을 찾지 못했어요');
+    S.tab = 'chat'; S.screen = 'list';
+    // 동아리 탭을 연 뒤(목록 그리기가 끝난 다음) 방을 연다 — 목록이 방 화면을 덮어쓰지 않게
+    if (!visible()) window.Shell?.goNav?.('club');
+    await open();
+    await openRoom(room.id);
+    const inp = $('compose-in'); if (!inp) return;
+    inp.value = String(text || '').slice(0, 4000); inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length);
   }
 
   // ---------- 내 프로필 ----------
@@ -642,5 +673,5 @@
   boot();
   setInterval(boot, 60000);
 
-  window.Club = { open, openProfileEditor, loadMyAvatar, renderRoomApprovals, reset() { C.stop(); Object.assign(S, { me: null, started: false, rooms: [], screen: 'list', room: null }); updateBadge(); } };
+  window.Club = { open, openProfileEditor, freeTimeData, groupFreeTime, freeTimePrefs, setFreeTimePrefs, prefillChat, memberDetail, loadMyAvatar, renderRoomApprovals, reset() { C.stop(); Object.assign(S, { me: null, started: false, rooms: [], screen: 'list', room: null }); updateBadge(); } };
 })();

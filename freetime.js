@@ -1,4 +1,4 @@
-// 공강 매칭(계산만 — 화면은 GPT 디자인 후 붙인다).
+// 공강 매칭(계산 + 화면용 값 묶음 — 화면은 GPT 디자인 후 붙인다).
 // 시간표 형식(timetableFull · /profiles의 timetable): [{ name, times: [{ day: 0(월)~6(일), start, end }] }], start/end는 5분 단위.
 // 서버는 바꾸지 않는다: '시간표 공개'를 켠 회원의 시간표를 /profiles로 받아 앱에서 계산한다.
 (function () {
@@ -102,8 +102,55 @@ function upcomingClasses(timetable, now = Date.now(), leadMin = 10, semesterStar
   return out.sort((a, b) => a.start - b.start);
 }
 
+// ---------- 화면용 묶음(디자인 이식 때 그대로 쓴다) ----------
+const hoursText = (min) => { const h = Math.floor(min / 60), m = min % 60; return h ? `${h}시간${m ? ' ' + m + '분' : ''}` : `${m}분`; };
+const weekText = (min) => '주 ' + hoursText(min);              // "주 7시간 30분"
+const untilText = (min) => '~' + hm(min) + '까지';             // "~15:00까지"
+const proposeText = (b) => label(b) + ' 어때요?';               // 채팅 제안 글
+
+// 기준 설정 확인: 잘못된 값은 기본값으로
+function sanitizePrefs(o) {
+  const p = { ...DEFAULTS }, x = o || {};
+  if (Array.isArray(x.days)) { const d = [...new Set(x.days.map(Number))].filter((n) => Number.isInteger(n) && n >= 0 && n <= 6).sort(); if (d.length) p.days = d; }
+  const okMin = (v) => Number.isInteger(v) && v >= 0 && v <= 24 * 60 && v % 5 === 0;
+  if (okMin(x.from) && okMin(x.to) && x.to - x.from >= 60) { p.from = x.from; p.to = x.to; }
+  if ([30, 60, 90, 120].includes(x.minLen)) p.minLen = x.minLen;
+  return p;
+}
+const isDefault = (o) => JSON.stringify(sanitizePrefs(o)) === JSON.stringify(DEFAULTS);
+
+// 공강 화면 한 장에 필요한 값. members = /profiles의 members, meId = 내 id, meShared = 내 '시간표 공개' 설정
+// 결과 state: 'no-my-timetable' | 'no-public'(공개 회원 없음) | 'no-match'(겹치는 공강 없음) | 'ok'
+// 남의 과목 이름은 결과에 넣지 않는다(공강·겹치는 시간만).
+function buildView({ myTimetable, members, meId, meShared, prefs, now } = {}) {
+  const p = sanitizePrefs(prefs);
+  const others = (members || []).filter((m) => m && m.id !== meId);
+  const pub = others.filter((m) => Array.isArray(m.timetable) && hasClasses(m.timetable));
+  const info = (m) => ({ id: m.id, name: m.nickname || m.name, avatar: m.avatar || null, online: !!m.online });
+  const byId = new Map(pub.map((m) => [m.id, m]));
+  const freeNowList = freeNowMembers(pub, now, p).map((x) => ({ ...info(byId.get(x.id)), until: x.until, untilText: untilText(x.until) }));
+  const base = { prefs: p, customPrefs: !isDefault(p), meShared: !!meShared, publicCount: pub.length, freeNow: freeNowList, matches: [], myFree: [] };
+  if (!hasClasses(myTimetable)) return { ...base, state: 'no-my-timetable' };
+  if (!pub.length) return { ...base, state: 'no-public' };
+  const r = matchMembers(myTimetable, pub, p);
+  const matches = r.matches.map((x) => {
+    const longest = x.blocks.reduce((a, b) => (b.end - b.start > a.end - a.start ? b : a));
+    return { ...info(byId.get(x.id)), blocks: x.blocks, totalMin: x.totalMin, totalText: weekText(x.totalMin), longest, longestText: label(longest),
+      byDay: p.days.map((d) => ({ day: d, name: DAYS[d], blocks: x.blocks.filter((b) => b.day === d).map((b) => ({ ...b, text: hm(b.start) + '–' + hm(b.end) })) })) };
+  });
+  return { ...base, state: matches.length ? 'ok' : 'no-match', matches, myFree: r.myFree };
+}
+
+// 여러 명 고른 공통 공강(나 포함). ids에 해당하는 공개 시간표만 쓴다.
+function groupFree(myTimetable, members, ids, prefs) {
+  const p = sanitizePrefs(prefs), set = new Set(ids || []);
+  const tts = (members || []).filter((m) => set.has(m.id) && Array.isArray(m.timetable) && hasClasses(m.timetable)).map((m) => m.timetable);
+  if (!hasClasses(myTimetable) || !tts.length) return [];
+  return commonFree([myTimetable, ...tts], p).map((b) => ({ ...b, text: label(b), lenText: hoursText(b.end - b.start), propose: proposeText(b) }));
+}
+
 const label = (b) => `${DAYS[b.day]} ${hm(b.start)}–${hm(b.end)}`;
-const api = { DEFAULTS, busyByDay, hasClasses, freeBlocks, intersect, commonFree, matchMembers, freeNow, freeNowMembers, upcomingClasses, label, hm };
+const api = { DEFAULTS, busyByDay, hasClasses, freeBlocks, intersect, commonFree, matchMembers, freeNow, freeNowMembers, upcomingClasses, label, hm, hoursText, weekText, untilText, proposeText, sanitizePrefs, isDefault, buildView, groupFree };
 if (typeof module !== 'undefined') module.exports = api;
 if (typeof window !== 'undefined') window.FreeTime = api;
 })();
