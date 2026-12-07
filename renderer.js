@@ -41,7 +41,7 @@ const state = {
   timetableFull: [],  // 시간표 subjects(name+times) — 강의계획서·직접 입력(출석에도 사용)
   attendance: { semesterStart: '', overrides: {} },  // 주차별 출석
   readIds: [],  // 읽은 공지/과제 id
-  noticeTodo: { courses: {}, seen: [] },  // 과목별 공지 → 할 일 (courses: 켠 과목, seen: 이미 처리한 공지 id)
+  noticeTodo: { off: {}, known: {}, seen: [] },  // 과목별 공지 → 할 일 (off: 안 받을 과목, known: 기준선 잡은 과목, seen: 처리한 공지 id)
   starredLms: [],  // 별표한 LMS 과제 id
   notifyPrefs: { morningHour: 8, deadlineAlerts: true },
   expandedTodos: {},  // 서브태스크 펼침 상태 (인메모리)
@@ -1124,36 +1124,38 @@ function fmtSync(ts) {
   return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 // ---------- 과목별 공지 → 할 일 ----------
-// 과목마다 켜 두면, 켠 뒤에 새로 올라온(아직 안 읽은) 공지를 오늘 할 일로 넣는다. 할 일의 '공지 보기'로 바로 읽고,
-// 할 일은 사용자가 체크해야 사라진다(읽기만 해서는 그대로). 켤 때 이미 있던 공지는 넣지 않는다(seen 기준선).
+// 기본은 모든 과목의 새 공지(아직 안 읽은 것)를 오늘 할 일로 넣는다. 받기 싫은 과목만 '할 일 받기' 버튼에서 체크를 푼다(off).
+// 할 일의 '공지 보기'로 바로 읽고, 할 일은 사용자가 체크해야 사라진다(읽기만 해서는 그대로).
+// 처음 보는 과목(기능을 처음 켰을 때·새 학기)은 지금 있는 공지를 기준선으로만 기록하고 넣지 않는다(한꺼번에 쏟아지지 않게).
+// 꺼 둔 과목의 공지도 seen에 기록해 두어, 다시 켜도 지난 공지가 몰려 들어오지 않는다.
 // 두 기기가 같은 공지로 할 일을 만들어도 id가 같아 동기화에서 하나로 합쳐진다.
 const noticeTodoId = (nid) => 'ntc-' + [...String(nid)].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 7).toString(36);
-function noticeTodoOn(cn) { return !!((state.noticeTodo && state.noticeTodo.courses) || {})[cn]; }
+function noticeTodoOn(cn) { return !((state.noticeTodo && state.noticeTodo.off) || {})[cn]; }
 function setNoticeTodo(cn, on) {
-  const nt = { courses: {}, seen: [], ...(state.noticeTodo || {}) };
-  nt.courses = { ...nt.courses };
-  if (on) {
-    nt.courses[cn] = true;
-    const ids = ((state.lms && state.lms.courseNotices) || []).filter((n) => cleanCourse(n.courseName) === cn).map((n) => n.id).filter(Boolean);
-    nt.seen = [...new Set([...(nt.seen || []), ...ids])].slice(-2000);
-  } else delete nt.courses[cn];
-  state.noticeTodo = nt; persist({ noticeTodo: nt }); renderLms();
+  const nt = { off: {}, known: {}, seen: [], ...(state.noticeTodo || {}) };
+  nt.off = { ...nt.off };
+  if (on) delete nt.off[cn]; else nt.off[cn] = true;
+  state.noticeTodo = nt; persist({ noticeTodo: nt });
 }
 function syncNoticeTodos() {
-  const nt = state.noticeTodo || {}, courses = nt.courses || {};
-  if (!Object.keys(courses).length) return 0;
+  const nt = { off: {}, known: {}, seen: [], ...(state.noticeTodo || {}) };
+  const off = nt.off || {}, known = { ...(nt.known || {}) };
   const seen = new Set(nt.seen || []); let added = 0;
-  ((state.lms && state.lms.courseNotices) || []).forEach((n) => {
+  const list = ((state.lms && state.lms.courseNotices) || []).filter((n) => n && n.id);
+  const fresh = new Set(list.map((n) => cleanCourse(n.courseName)).filter((cn) => cn && !known[cn]));
+  list.forEach((n) => {
     const cn = cleanCourse(n.courseName);
-    if (!n.id || !courses[cn] || seen.has(n.id)) return;
+    if (!cn || seen.has(n.id)) return;
     seen.add(n.id);
+    if (fresh.has(cn) || off[cn]) return;   // 처음 보는 과목은 기준선만, 꺼 둔 과목은 기록만
     if (isRead(n.id)) return;   // 이미 읽은 공지는 넣지 않음
     const id = noticeTodoId(n.id);
     if (state.todos.some((t) => t.id === id)) return;
     state.todos.push({ id, text: '[공지] ' + n.title, subject: cn, due: todayStr(), done: false, doneAt: null, createdAt: Date.now(), noticeId: n.id, noticeUrl: n.url });
     added++;
   });
-  state.noticeTodo = { ...nt, seen: [...seen].slice(-2000) };
+  fresh.forEach((cn) => { known[cn] = true; });
+  state.noticeTodo = { ...nt, known, seen: [...seen].slice(-2000) };
   persist({ noticeTodo: state.noticeTodo });
   if (added) saveTodos();
   return added;
@@ -1203,7 +1205,7 @@ function renderLms() {
     if (undone.length) html += `<div class="newmat"><div class="newmat-head"><span class="ico">${ICO.inbox}</span><b>안 받은 자료</b><span class="acc-count">${undone.length}</span><button class="mini-read" id="get-newmat" title="모두 다운로드">모두 받기</button></div></div>`;
   }
 
-  html += `<div class="lms-section-title"><span class="ico">${ICO.pin}</span>과목별 공지사항</div>`;
+  html += `<div class="lms-section-title"><span class="ico">${ICO.pin}</span>과목별 공지사항<span style="flex:1"></span><button class="mini-read" id="ntset" title="새 공지를 할 일로 받을 과목 선택">${ICO.edit}<span style="margin-left:3px;">할 일 받기</span></button></div>`;
   if (course.length) {
     const byCourse = {};
     course.forEach((n) => (byCourse[cleanCourse(n.courseName)] = byCourse[cleanCourse(n.courseName)] || []).push(n));
@@ -1216,7 +1218,6 @@ function renderLms() {
         ${hasUnread ? '<span class="unread-dot"></span>' : ''}
         ${dueChipHtml(window.LmsNotices && LmsNotices.nearestChip(byCourse[cn], todayStr()))}
         <span class="acc-count">${byCourse[cn].length}</span>
-        <button class="mini-read nt-toggle ${noticeTodoOn(cn) ? 'on' : ''}" data-noticetodo="${escapeHtml(cn)}" aria-pressed="${noticeTodoOn(cn)}" title="${noticeTodoOn(cn) ? '새 공지를 할 일에 넣는 중 — 눌러서 끄기' : '이 과목에 새 공지가 올라오면 할 일에 넣기'}">${noticeTodoOn(cn) ? '할 일 ✓' : '할 일로'}</button>
         ${courseUrlByName[cn] ? `<button class="mini-read" data-gocourse="${escapeHtml(courseUrlByName[cn])}" title="과목 페이지 열기">바로가기</button>` : ''}
         ${hasUnread ? `<button class="mini-read" data-readcourse="${escapeHtml(cn)}" title="이 과목 공지 모두 읽음">읽음</button>` : ''}
         <span class="acc-caret ${open ? 'open' : ''}">${ICO.chevD}</span>
@@ -2085,11 +2086,36 @@ function openMatCoursesPopover(anchor) {
   $('app').appendChild(popEl); placePopover(anchor);
   setTimeout(() => document.addEventListener('mousedown', onDocDown, true), 0);
 }
+// 공지 → 할 일 받을 과목(자동받기와 같은 모양): 기본 전부, 받기 싫은 과목만 체크 해제
+function openNoticeTodoPopover(anchor) {
+  closePopover();
+  popEl = document.createElement('div'); popEl.className = 'popover';
+  popEl.style.maxHeight = '70vh'; popEl.style.overflowY = 'auto'; popEl.style.minWidth = '200px';
+  const head = document.createElement('div');
+  head.style.cssText = 'font-size:11px;font-weight:800;color:var(--muted);padding:4px 8px 6px;border-bottom:1px solid var(--line);margin-bottom:4px;';
+  head.textContent = '새 공지를 할 일로 받을 과목';
+  popEl.appendChild(head);
+  const names = [...((state.lms && state.lms.courses) || []).filter((c) => c.track !== false).map((c) => cleanCourse(c.name)),
+    ...((state.lms && state.lms.courseNotices) || []).map((n) => cleanCourse(n.courseName))].filter((v, i, a) => v && a.indexOf(v) === i);
+  if (!names.length) { const em = document.createElement('div'); em.className = 'opt'; em.style.color = 'var(--muted)'; em.textContent = '공지가 있는 과목이 없어요'; popEl.appendChild(em); }
+  names.forEach((cn) => {
+    const o = document.createElement('label'); o.className = 'opt'; o.style.display = 'flex'; o.style.gap = '8px'; o.style.alignItems = 'center';
+    const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = noticeTodoOn(cn);
+    cb.onchange = () => setNoticeTodo(cn, cb.checked);
+    const sp = document.createElement('span'); sp.textContent = cn; sp.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+    o.appendChild(cb); o.appendChild(sp); popEl.appendChild(o);
+  });
+  const sep = document.createElement('div'); sep.className = 'sep'; popEl.appendChild(sep);
+  const hint = document.createElement('div'); hint.className = 'opt'; hint.style.cssText = 'cursor:default;color:var(--muted);font-size:11px;white-space:normal;';
+  hint.textContent = '기본은 전부 받아요. 새 공지가 올라오면 오늘 할 일에 들어가고, 읽고 체크하면 사라져요. 받기 싫은 과목만 체크를 해제하세요.';
+  popEl.appendChild(hint);
+  $('app').appendChild(popEl); placePopover(anchor);
+  setTimeout(() => document.addEventListener('mousedown', onDocDown, true), 0);
+}
 $('lms-content').addEventListener('click', (e) => {
   const go = e.target.closest('[data-gocourse]');
   if (go) { window.api.lmsOpen(go.dataset.gocourse); return; }
-  const nt = e.target.closest('[data-noticetodo]');
-  if (nt) { const cn = nt.dataset.noticetodo, on = !noticeTodoOn(cn); setNoticeTodo(cn, on); showToast(on ? `${cn}: 새 공지가 올라오면 할 일에 넣을게요` : `${cn}: 공지를 할 일에 넣지 않아요`); return; }
+  if (e.target.closest('#ntset')) { openNoticeTodoPopover(e.target.closest('#ntset')); return; }
   if (e.target.closest('#matset')) { openMatCoursesPopover(e.target.closest('#matset')); return; }
   const mf = e.target.closest('[data-matfolder]');
   if (mf) { window.api.openStudeckFolder('materials', mf.dataset.matfolder); return; }
@@ -2847,7 +2873,7 @@ if (IS_LAB) {
   state.autoDownload = cfg.autoDownload !== false;
   $('inp-autodl').checked = state.autoDownload;
   state.matCourses = (cfg.matCourses && typeof cfg.matCourses === 'object') ? cfg.matCourses : {};
-  state.noticeTodo = (cfg.noticeTodo && typeof cfg.noticeTodo === 'object') ? { courses: {}, seen: [], ...cfg.noticeTodo } : { courses: {}, seen: [] };
+  state.noticeTodo = (cfg.noticeTodo && typeof cfg.noticeTodo === 'object') ? { off: {}, known: {}, seen: [], ...cfg.noticeTodo } : { off: {}, known: {}, seen: [] };
   state.clockFormat = ['h', 'hm', 'hms'].includes(cfg.clockFormat) ? cfg.clockFormat : 'hms';
   applyClockFormat();
   state.focusGoalMin = (typeof cfg.focusGoalMin === 'number' && cfg.focusGoalMin > 0) ? cfg.focusGoalMin : 120;
