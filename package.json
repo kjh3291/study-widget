@@ -45,6 +45,7 @@
       "lms-cred.js",
       "gpa.js",
       "freetime.js",
+      "freetime-ui.js",
       "course-reviews.js",
       "updater.js",
       "index.html",

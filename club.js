@@ -73,7 +73,9 @@
     if (!S.started) startLive();
     if (S.screen === 'room' && S.room) return renderRoom();
     S.screen = 'list';
+    const hadFree = !!freeUI;
     renderList();
+    if (hadFree && S.tab === 'free') freeUI.refresh();   // 돌아오면 지금 공강·내 시간표 변경 반영
     await Promise.all([loadRooms(), S.tab === 'notice' ? loadNotices() : null, S.tab === 'members' ? loadMembers() : null]);
     if (visible() && S.screen === 'list') renderList();
   }
@@ -89,18 +91,22 @@
           <button class="tool" data-c="search" title="방 검색" aria-label="방 검색" aria-pressed="${S.searching}">${ico('search')}</button>
           <button class="tool" data-c="new" title="새 채팅방" aria-label="새 채팅방">${ico('newchat')}</button></div>`
         : S.tab === 'notice' && isAdmin() ? `<div class="club-tools"><button class="tool" data-c="new-notice" title="공지 쓰기" aria-label="공지 쓰기">${ico('plus')}</button></div>` : '<div class="club-tools"></div>'}
-      <div class="club-tabs" role="tablist">${[['chat', '채팅'], ['notice', '공지'], ['members', '멤버']].map(([k, l]) =>
+      <div class="club-tabs" role="tablist">${[['chat', '채팅'], ['notice', '공지'], ['members', '멤버'], ['free', '공강']].map(([k, l]) =>
         `<button role="tab" data-ctab="${k}" aria-selected="${S.tab === k}" class="${S.tab === k ? 'active' : ''}">${l}</button>`).join('')}</div></div>
     </div>`;
   }
   function renderList() {
-    const v = view(); v.className = 'view club-list';
+    const v = view(); v.className = 'view club-list' + (S.tab === 'free' ? ' club-free' : '');
+    if (S.tab !== 'free') unmountFreeTime();
     let body = '';
     if (S.tab === 'chat') body = chatListHtml();
     if (S.tab === 'notice') body = noticesHtml();
     if (S.tab === 'members') body = membersHtml();
+    if (S.tab === 'free') body = '<div data-free-slot></div>';
     v.innerHTML = headHtml() + body;
-    fillAvatars(v);
+    // 공강 화면은 한 번 만든 것을 옮겨 붙인다(다시 그릴 때마다 서버를 다시 읽지 않게)
+    if (S.tab === 'free') v.querySelector('[data-free-slot]').replaceWith(freeRoot());
+    fillAvatars(S.tab === 'free' ? v.querySelector('.club-head') : v);
     if (S.searching) { const q = v.querySelector('#club-q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
     v.scrollTop = S.listScroll;
   }
@@ -458,7 +464,16 @@
   }
 
 
-  // ---------- 공강 매칭(데이터 연결만 — 화면은 GPT 5차 디자인 후 붙인다) ----------
+  // ---------- 공강 매칭 ----------
+  // 화면: freetime-ui.js(GPT 5차 디자인). 여기서는 데이터·동작 연결만.
+  let freeUI = null, freeEl = null;
+  function freeRoot() {
+    if (freeEl && freeUI) return freeEl;
+    freeEl = document.createElement('div'); freeEl.className = 'club-free-root';
+    freeUI = window.StudeckFreeTime.mount(freeEl, { club: window.Club, shell: window.Shell, chrome: false, avatarHtml, fillAvatars, prefsTimeFormat: 'minutes' });
+    return freeEl;
+  }
+  function unmountFreeTime() { if (freeUI) freeUI.destroy(); freeUI = null; freeEl = null; }
   const FT_PREFS_KEY = 'studeck.freetimePrefs';
   const freeTimePrefs = () => { try { return FreeTime.sanitizePrefs(JSON.parse(localStorage.getItem(FT_PREFS_KEY) || 'null')); } catch { return FreeTime.sanitizePrefs(); } };
   function setFreeTimePrefs(p) {
@@ -486,6 +501,7 @@
     await openRoom(room.id);
     const inp = $('compose-in'); if (!inp) return;
     inp.value = String(text || '').slice(0, 4000); inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length);
+    showToast('전체방 입력칸에 제안을 채웠어요. 보내기는 직접 해 주세요.');
   }
 
   // ---------- 내 프로필 ----------
@@ -549,6 +565,7 @@
   // ---------- 클릭 ----------
   view().addEventListener('click', async e => {
     const t = e.target;
+    if (t.closest('.club-free-root')) return;   // 공강 화면은 자체 처리(data-member가 겹쳐 프로필이 같이 열리지 않게)
     const link = t.closest('[data-link]'); if (link) { e.preventDefault(); return window.api.openExternal?.(link.dataset.link); }
     const tab = t.closest('[data-ctab]');
     if (tab) {
@@ -659,8 +676,8 @@
       if (ev.action === 'new') showToast(`📢 새 공지: ${ev.notice.title}`, '보기', () => { S.tab = 'notice'; S.screen = 'list'; window.Shell.goNav('club'); });
       if (visible() && S.screen === 'list' && S.tab === 'notice') renderList();
     });
-    C.on('presence', () => { if (visible() && S.screen === 'list' && S.tab === 'members') renderList(); });
-    C.on('profile', () => { avatarCache.clear(); if (S.tab === 'members') loadMembers().then(() => visible() && S.screen === 'list' && renderList()); });
+    C.on('presence', ev => { if (visible() && S.screen === 'list' && S.tab === 'members') renderList(); if (freeUI && ev && ev.userId != null) freeUI.updatePresence([{ id: ev.userId, online: !!ev.online }]); });
+    C.on('profile', () => { avatarCache.clear(); if (freeUI) freeUI.refresh(); if (S.tab === 'members') loadMembers().then(() => visible() && S.screen === 'list' && renderList()); });
     C.on('connection', ev => { if (ev.connected) loadRooms().then(() => visible() && S.screen === 'list' && renderList()); });
     C.on('auth-lost', () => { C.stop(); S.started = false; S.me = null; });
   }
@@ -673,5 +690,5 @@
   boot();
   setInterval(boot, 60000);
 
-  window.Club = { open, openProfileEditor, freeTimeData, groupFreeTime, freeTimePrefs, setFreeTimePrefs, prefillChat, memberDetail, loadMyAvatar, renderRoomApprovals, reset() { C.stop(); Object.assign(S, { me: null, started: false, rooms: [], screen: 'list', room: null }); updateBadge(); } };
+  window.Club = { open, openProfileEditor, freeTimeData, groupFreeTime, freeTimePrefs, setFreeTimePrefs, prefillChat, memberDetail, loadMyAvatar, renderRoomApprovals, reset() { unmountFreeTime(); C.stop(); Object.assign(S, { me: null, started: false, rooms: [], screen: 'list', room: null }); updateBadge(); } };
 })();
