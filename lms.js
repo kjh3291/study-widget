@@ -53,6 +53,7 @@ function getScrapeWin() {
     show: false,
     webPreferences: {
       partition: PARTITION,
+      disableDialogs: true,   // 숨은 창: LMS 페이지의 alert(예: "강의 계획서를 열람 할 수 없는 강좌")가 화면에 뜨지 않게
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -86,12 +87,12 @@ function scrape(url, fnBody, waitMs) {
   return scrapeWith(getScrapeWin().webContents, url, fnBody, waitMs);
 }
 
-// 병렬 로드용 히든 창 풀
+// 병렬 로드용 히든 창 풀 (숨은 LMS 창은 모두 disableDialogs: 페이지 alert가 사용자 화면에 뜨지 않게)
 let pool = [];
 function getPool(n) {
   pool = pool.filter((w) => !w.isDestroyed());
   while (pool.length < n) {
-    const w = new BrowserWindow({ show: false, webPreferences: { partition: PARTITION, contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false } });
+    const w = new BrowserWindow({ show: false, webPreferences: { partition: PARTITION, disableDialogs: true, contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false } });
     w.on('closed', () => { pool = pool.filter((x) => x !== w); });
     pool.push(w);
   }
@@ -188,7 +189,7 @@ function autoLogin(id, pw) {
   return autoLoginBusy;
 }
 async function autoLoginOnce(id, pw) {
-  const w = new BrowserWindow({ show: false, webPreferences: { partition: PARTITION, contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false } });
+  const w = new BrowserWindow({ show: false, webPreferences: { partition: PARTITION, disableDialogs: true, contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false } });
   const wc = w.webContents;
   try {
     try { await wc.loadURL(LMS_ORIGIN + '/login/index.php'); } catch (e) { if (!/ERR_ABORTED/.test(String(e && e.message))) return { ok: false, reason: 'network' }; }
@@ -222,7 +223,7 @@ async function autoLoginOnce(id, pw) {
 // '학점'이 보이면 돌려준다. 학점이 없는 강좌(비교과 등)는 제한 시간 뒤 ''.
 async function fetchSyllabusText(courseId, timeoutMs = 25000) {
   if (!/^\d+$/.test(String(courseId))) return '';
-  const w = new BrowserWindow({ show: false, webPreferences: { partition: PARTITION, contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false } });
+  const w = new BrowserWindow({ show: false, webPreferences: { partition: PARTITION, disableDialogs: true, contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false } });
   try {
     try { await w.loadURL(`${LMS_ORIGIN}/local/ubion/course/syllabus.php?id=${courseId}`); } catch (e) {}
     if (/\/login\//.test(w.webContents.getURL())) return '';
@@ -626,7 +627,7 @@ function downloadToTempOnce(url) {
       } catch (e) { finish({ ok: false, error: String(e && e.message || e) }); }
     };
     ses.on('will-download', onWill);
-    win = new BrowserWindow({ show: false, webPreferences: { partition: PARTITION, contextIsolation: true, nodeIntegration: false, sandbox: true } });
+    win = new BrowserWindow({ show: false, webPreferences: { partition: PARTITION, disableDialogs: true, contextIsolation: true, nodeIntegration: false, sandbox: true } });
     wcId = win.webContents.id; dlWindows.set(wcId, 'active');
     win.webContents.on('did-finish-load', () => setTimeout(() => { if (!downloading) finish({ ok: false, error: 'no-download' }); }, 2500));
     win.loadURL(url).catch(() => {});
