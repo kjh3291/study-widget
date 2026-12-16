@@ -61,7 +61,8 @@ export function registerReviews(app) {
   app.put('/reviews', { preHandler: authenticate }, async (req, reply) => {
     const b = req.body || {};
     const name = cleanName(b.course, 100), key = courseKey(name);
-    const professor = cleanName(b.professor, 40), pk = profKey(professor);
+    // '김교수님'·'김 교수님'은 '김교수'로 저장(목록에 같은 교수가 두 번 나오지 않게)
+    const professor = cleanName(b.professor, 40).replace(/\s*님$/, ''), pk = profKey(professor);
     const term = String(b.term || '');
     const rating = score(b.rating, 5), difficulty = score(b.difficulty, 3), workload = score(b.workload, 3), grading = score(b.grading, 3);
     const body = String(b.body || '').normalize('NFC').trim().slice(0, BODY_MAX);
