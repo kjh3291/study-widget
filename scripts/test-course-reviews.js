@@ -5,7 +5,7 @@ const R = require('../course-reviews');
 
 // 서버 courseKey와 같은 결과인지(서버 파일에서 함수만 꺼내 비교)
 const src = fs.readFileSync(path.join(__dirname, '..', 'server', 'src', 'reviews.js'), 'utf8');
-const fn = src.match(/export function courseKey[\s\S]*?\n}\n/)[0].replace('export ', '');
+const fn = src.replace(/\r\n/g, "\n").match(/export function courseKey[\s\S]*?\n}\n/)[0].replace('export ', '');
 const serverKey = new Function(fn + '; return courseKey;')();
 const names = ['자료 구조(01)', '자료구조', '자료구조 [02분반]', '데이터 구조 01분반', 'Data Structure', '선형대수학 (1)', '창의적 공학설계', ''];
 for (const n of names) assert.equal(R.courseKey(n), serverKey(n), '서버와 같은 규칙: ' + n);
