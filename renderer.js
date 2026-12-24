@@ -1802,8 +1802,8 @@ function applySemester(patch) {
 }
 function renderSemesterCard() {
   const box = $('semester-card'); if (!box || !window.Semester || !state.semesterReady) return;   // 설정을 다 읽기 전에 학기를 기록하면 안내가 영영 안 뜬다
-  const c = Semester.check(semesterState(), todayStr());
-  if (c.setTerm && c.setTerm !== state.currentTerm) { state.currentTerm = c.setTerm; persist({ currentTerm: c.setTerm }); }
+  let c = Semester.check(semesterState(), todayStr());
+  if (c.setTerm && c.setTerm !== state.currentTerm) { state.currentTerm = c.setTerm; persist({ currentTerm: c.setTerm }); c = Semester.check(semesterState(), todayStr()); }   // 학기를 처음 기록한 직후에도 바로 안내
   box.hidden = !c.prompt; if (!c.prompt) return;
   box.innerHTML = `<div class="onboard-head"><h2 id="semester-title">${escapeHtml(c.kind === 'end' ? c.fromLabel + '가 끝났어요' : c.toLabel + '가 시작됐어요')}</h2>
       <button type="button" class="sd-btn sd-btn-small sd-btn-ghost" data-sem-later>나중에</button></div>
