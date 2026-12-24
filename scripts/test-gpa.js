@@ -60,4 +60,12 @@ assert.equal(G.badgeFor(4.3), 'A+'); assert.equal(G.badgeFor(3.8), 'A0'); assert
 assert.equal(G.badgeSrc('A+'), 'assets/badges/A%2B.png'); assert.equal(G.badgeSrc(''), '');
 // 뱃지 그림 11종이 모두 있는지
 for (const g of G.GRADES) assert.ok(require('node:fs').existsSync(require('node:path').join(__dirname, '..', 'assets', 'badges', g + '.png')), g + ' 뱃지 그림');
+// 개강 직후·8월: LMS가 아직 지난 학기 강좌를 보여 줘도 새 학기에 넣지 않는다. 새 강좌가 뜨면 그때 넣고, 재수강 한 과목은 허용
+{
+  const inf = Object.fromEntries(['가', '나', '다', '라', '마'].map((n) => [n, { credits: 3 }]));
+  const g1 = G.syncTermCourses({ terms: {} }, '2026-2', ['가', '나', '다'], inf).grades;
+  assert.equal(G.syncTermCourses(g1, '2027-1', ['가', '나', '다'], inf).changed, false);
+  assert.deepEqual(G.syncTermCourses(g1, '2027-1', ['가', '라', '마'], inf).grades.terms['2027-1'].map((c) => c.name), ['가', '라', '마']);
+  assert.equal(G.currentTerm(Date.parse('2027-08-20T00:00:00Z')), '2027-1'); assert.equal(G.currentTerm(Date.parse('2027-09-01T00:00:00Z')), '2027-2');
+}
 console.log('PASS: 학점 계산기 — 4.5 만점(셋째 자리 버림), P/NP·F·성적 없음, 전체·전공·학기별, 강의계획서 학점/이수구분 읽기, LMS 과목 채우기(직접 고친 값 유지), 뱃지');

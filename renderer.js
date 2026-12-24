@@ -1698,9 +1698,9 @@ function checkNotifications() {
       window.api.notify('일정 알림', `${ev.title} — ${d === 0 ? '오늘' : 'D-' + d}`); markFired(key);
     }
   });
-  // 수업 시작 10분 전 알림(시간표 기준, 개강일을 넣었으면 학기 중에만)
-  if (state.notifyPrefs.classAlerts !== false && window.FreeTime) {
-    window.FreeTime.upcomingClasses(state.timetableFull, Date.now(), 10, (state.attendance && state.attendance.semesterStart) || '').forEach((c) => {
+  // 수업 시작 10분 전 알림(시간표 기준, 학기 중에만 — 개강일을 안 넣었어도 방학에는 알리지 않는다)
+  if (state.notifyPrefs.classAlerts !== false && window.FreeTime && (!window.Semester || Semester.inSession(semesterState(), today))) {
+    window.FreeTime.upcomingClasses(state.timetableFull, Date.now(), 10).forEach((c) => {
       if (fired(c.key)) return;
       window.api.notify(`${c.inMin}분 뒤 수업`, `${c.name}${c.place ? ' · ' + c.place : ''}`); markFired(c.key);
     });
@@ -1794,23 +1794,23 @@ function applySemester(patch) {
   renderSemesterCard();
 }
 function renderSemesterCard() {
-  const box = $('semester-card'); if (!box || !window.Semester) return;
+  const box = $('semester-card'); if (!box || !window.Semester || !state.semesterReady) return;   // 설정을 다 읽기 전에 학기를 기록하면 안내가 영영 안 뜬다
   const c = Semester.check(semesterState(), todayStr());
   if (c.setTerm && c.setTerm !== state.currentTerm) { state.currentTerm = c.setTerm; persist({ currentTerm: c.setTerm }); }
   box.hidden = !c.prompt; if (!c.prompt) return;
-  box.innerHTML = `<div class="onboard-head"><h2 id="semester-title">${escapeHtml(c.toLabel)}가 시작됐어요</h2>
+  box.innerHTML = `<div class="onboard-head"><h2 id="semester-title">${escapeHtml(c.kind === 'end' ? c.fromLabel + '가 끝났어요' : c.toLabel + '가 시작됐어요')}</h2>
       <button type="button" class="sd-btn sd-btn-small sd-btn-ghost" data-sem-later>나중에</button></div>
     <p class="sd-muted" style="margin:0">${escapeHtml(c.fromLabel)} 시간표·출석을 '지난 학기 기록'에 보관하고 새 시간표를 넣을 수 있게 비워요. 할 일·공부 기록·자료 폴더는 그대로예요.</p>
-    <div class="sd-row" style="justify-content:flex-start;gap:8px"><button type="button" class="sd-btn sd-btn-small sd-btn-primary" data-sem-start>새 학기 준비하기</button></div>`;
+    <div class="sd-row" style="justify-content:flex-start;gap:8px"><button type="button" class="sd-btn sd-btn-small sd-btn-primary" data-sem-start>${c.kind === 'end' ? '지난 학기로 보관하기' : '새 학기 준비하기'}</button></div>`;
 }
 $('semester-card').addEventListener('click', async (e) => {
-  if (e.target.closest('[data-sem-later]')) { state.semesterSnooze = addDaysStr(todayStr(), 3); persist({ semesterSnooze: state.semesterSnooze }); renderSemesterCard(); showToast('3일 뒤에 다시 알려 드릴게요.'); return; }
+  if (e.target.closest('[data-sem-later]')) { const days = Semester.check(semesterState(), todayStr()).kind === 'end' ? 14 : 3; state.semesterSnooze = addDaysStr(todayStr(), days); persist({ semesterSnooze: state.semesterSnooze }); renderSemesterCard(); showToast(`${days}일 뒤에 다시 알려 드릴게요.`); return; }
   if (!e.target.closest('[data-sem-start]')) return;
   const c = Semester.check(semesterState(), todayStr()); if (!c.prompt) return;
-  if (!(await UI.confirm({ title: `${c.toLabel}를 시작할까요?`, body: `${c.fromLabel} 시간표(${state.timetableFull.length}과목)와 출석 기록을 지난 학기 기록에 보관하고 비워요. 언제든 설정 › 학습 › 지난 학기 기록에서 다시 볼 수 있어요.`, ok: '새 학기 시작' }))) return;
+  if (!(await UI.confirm({ title: c.kind === 'end' ? `${c.fromLabel}를 보관할까요?` : `${c.toLabel}를 시작할까요?`, body: `${c.fromLabel} 시간표(${state.timetableFull.length}과목)와 출석 기록을 지난 학기 기록에 보관하고 비워요. 언제든 설정 › 학습 › 지난 학기 기록에서 다시 볼 수 있어요.`, ok: c.kind === 'end' ? '보관하기' : '새 학기 시작' }))) return;
   const before = semesterState();
   applySemester(Semester.start(before, todayStr()));
-  showToast(`${c.toLabel}를 시작했어요. 시간표를 넣어 주세요.`, '실행 취소', () => applySemester(Semester.undo({ ...semesterState() }, c.from)));
+  showToast(c.kind === 'end' ? `${c.fromLabel}를 보관했어요. 다음 시간표가 나오면 넣어 주세요.` : `${c.toLabel}를 시작했어요. 시간표를 넣어 주세요.`, '실행 취소', () => applySemester(Semester.undo({ ...semesterState() }, c.from)));
   window.Shell?.goNav('timetable');
 });
 function openSemesterArchive() {
@@ -2996,6 +2996,7 @@ if (IS_LAB) {
 
   if (Array.isArray(cfg.timetableFull) && cfg.timetableFull.length) renderTimetable(cfg.timetableFull);
   else showTimetableState('empty');
+  state.semesterReady = true; renderSemesterCard();
 
   if (state.lms && state.lms.courses && state.lms.courses.length) {
     window.api.lmsStatus().then((s) => { if (s && s.valid) doLmsRefresh(true); });

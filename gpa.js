@@ -59,10 +59,10 @@ function summarize(list) {
 const TERM_ORDER = { 1: 1, S: 2, 2: 3, W: 4 };
 function termSortKey(k) { const m = /^(\d{4})-(1|2|S|W)$/.exec(k) || []; return m[1] ? Number(m[1]) * 10 + TERM_ORDER[m[2]] : 0; }
 function termLabel(k) { const m = /^(\d{4})-(1|2|S|W)$/.exec(k); if (!m) return k; return `${m[1]}년 ${{ 1: '1학기', 2: '2학기', S: '여름학기', W: '겨울학기' }[m[2]]}`; }
-// 지금 학기(한국 시간): 3~7월 1학기, 8~12월 2학기, 1~2월은 전년도 2학기
+// 지금 학기(한국 시간): 3~8월 1학기, 9~12월 2학기, 1~2월은 전년도 2학기(semester.js와 같은 기준. 8월 LMS에는 아직 1학기 강좌가 보인다)
 function currentTerm(now = Date.now()) {
   const d = new Date(now + 9 * 3600e3), y = d.getUTCFullYear(), mo = d.getUTCMonth() + 1;
-  return mo <= 2 ? `${y - 1}-2` : mo <= 7 ? `${y}-1` : `${y}-2`;
+  return mo <= 2 ? `${y - 1}-2` : mo <= 8 ? `${y}-1` : `${y}-2`;
 }
 
 function report(grades) {
@@ -94,6 +94,10 @@ const badgeSrc = (badge) => (badge ? `assets/badges/${encodeURIComponent(badge)}
 function syncTermCourses(grades, term, courseNames, infoByName = {}) {
   const g = { terms: { ...((grades && grades.terms) || {}) } };
   const list = (g.terms[term] || []).map((c) => ({ ...c }));
+  // 개강 직후에는 LMS가 아직 지난 학기 강좌를 보여 준다: 목록의 절반 이상이 바로 앞 학기 과목이면 그 과목들은 새 학기에 넣지 않는다
+  const [ty, tn] = String(term).split('-'), prev = tn === '1' ? `${ty - 1}-2` : tn === '2' ? `${ty}-1` : '';
+  const before = new Set((g.terms[prev] || []).map((c) => c.name)), names = (courseNames || []).map((x) => String(x || '').normalize('NFC').trim()).filter(Boolean);
+  const stale = names.filter((x) => before.has(x)).length * 2 >= names.length ? before : new Set();
   const byName = new Map(list.map((c) => [c.name, c]));
   let changed = false;
   for (const raw of courseNames || []) {
@@ -103,7 +107,7 @@ function syncTermCourses(grades, term, courseNames, infoByName = {}) {
     const cr = normCredits(info.credits);
     const cur = byName.get(name);
     if (!cur) {
-      if (!cr) continue;
+      if (!cr || stale.has(name)) continue;
       const c = { id: 'g-' + term + '-' + hash(name), name, credits: cr, grade: '', creditsFrom: 'lms', origin: 'lms', major: !!info.major };
       list.push(c); byName.set(name, c); changed = true;
     } else if (cr && cur.creditsFrom !== 'manual' && (cur.credits !== cr || cur.major !== !!info.major)) { cur.credits = cr; cur.major = !!info.major; cur.creditsFrom = 'lms'; changed = true; }
