@@ -268,12 +268,15 @@ function renderFocus() {
     </div>
     <div class="fv-foot">오늘 이 과목 <b>${cumMin >= 60 ? `${Math.floor(cumMin / 60)}시간 ${cumMin % 60}분` : `${cumMin}분`}</b> <span class="sum-sep">·</span> 목표 ${goalLabel}</div>`;
 }
+// 집중 기록은 지우지 않는다. 서버가 한 번에 받는 크기(5MB)를 넘지 않게 아주 많을 때만(하루 10번씩 5년 이상) 가장 오래된 것부터 넘친 만큼 뺀다
+const FOCUS_MAX = 20000;
+function trimFocusSessions() { const n = state.focus.sessions.length - FOCUS_MAX; if (n > 0) state.focus.sessions = state.focus.sessions.slice(n); }
 function logFocus(task, subject, seconds, startedAt) {
   if (!seconds) return;
   // date=시작 시각의 공부 날짜(새벽 5시 기준), seconds=정확한 시간, minutes=예전 버전 호환
   const start = startedAt || Date.now() - seconds * 1000;
   state.focus.sessions.push({ date: focusDay(start), start: new Date(start).toISOString(), seconds: Math.round(seconds), minutes: Math.round(seconds / 60), task: task || '', subject: subject || null });
-  if (state.focus.sessions.length > 2000) state.focus.sessions = state.focus.sessions.slice(-1500);
+  trimFocusSessions();
   persist({ focus: state.focus });
   if (currentTab === 'stats') renderStats();
 }
@@ -1663,7 +1666,7 @@ function renderAttendance() {
   const box = $('att-grid'); if (!box) return;
   const si = $('att-start'); if (si) si.value = state.attendance.semesterStart || '';
   const subs = attSubjects();
-  if (!subs.length) { box.innerHTML = '<div class="empty-note">시간표를 먼저 등록하면 과목별 출석표가 만들어져요.<br/>(시간표 탭 → 공유 링크 등록)</div>'; return; }
+  if (!subs.length) { box.innerHTML = '<div class="empty-note">시간표를 먼저 등록하면 과목별 출석표가 만들어져요.<br/>(시간표 탭 → 강의계획서 PDF 가져오기 또는 시간 직접 입력)</div>'; return; }
   if (!state.attendance.semesterStart) { box.innerHTML = '<div class="empty-note">위에서 <b>개강일</b>을 한 번 정해주세요.<br/>지난 수업은 자동 출석으로 채워지고, 지각·결석·미정은 칸을 눌러, 공결·병결(출석 인정)은 우클릭으로 바꿔요.</div>'; return; }
   let head = '<tr><th class="att-name-h">과목</th>';
   for (let w = 1; w <= ATT_WEEKS; w++) head += `<th>${w}</th>`;
@@ -1768,8 +1771,9 @@ window.api.onSyncStatus(showSyncStatus);
 window.api.onRequestQuit(() => requestQuit());
 // 첫 실행 안내(onboarding.js): 오늘 화면 위 '시작하기' 체크리스트. 실제로 하면 체크되고, 다 하거나 닫으면 사라진다
 function renderOnboarding() {
-  const box = $('onboard'); if (!box || !window.Onboarding) return;
+  const box = $('onboard'); if (!box || !window.Onboarding || !state.semesterReady) return;   // 설정을 다 읽은 뒤에만
   const s = { lms: state.lms, timetableFull: state.timetableFull, todos: state.todos, onboarding: state.onboarding || {}, serverMode: SERVER_MODE, focusSessions: state.focus && state.focus.sessions };
+  if (!s.onboarding.dismissed && !(s.onboarding.since <= Date.now())) { s.onboarding = state.onboarding = { ...s.onboarding, since: Onboarding.since(s) }; persist({ onboarding: state.onboarding }); }
   box.hidden = !Onboarding.visible(s); if (box.hidden) return;
   const list = Onboarding.steps(s), n = list.filter((x) => x.done).length;
   const ico = (name) => `<span class="sd-ico" data-icon="${name}" aria-hidden="true"></span>`;
@@ -3005,7 +3009,7 @@ if (IS_LAB) {
 
   if (Array.isArray(cfg.timetableFull) && cfg.timetableFull.length) renderTimetable(cfg.timetableFull);
   else showTimetableState('empty');
-  state.semesterReady = true; renderSemesterCard();
+  state.semesterReady = true; renderOnboarding(); renderSemesterCard();
 
   if (state.lms && state.lms.courses && state.lms.courses.length) {
     window.api.lmsStatus().then((s) => { if (s && s.valid) doLmsRefresh(true); });

@@ -10,4 +10,11 @@ assert.deepEqual(O.steps(half).filter((s) => s.done).map((s) => s.id), ['lms', '
 const all = { ...half, focusSessions: [{}], onboarding: { clubVisited: true } };
 assert.equal(O.visible(all), false, '다 하면 사라짐');
 assert.equal(O.visible({ ...fresh, onboarding: { dismissed: true } }), false, '닫으면 사라짐');
+// 2주가 지나면 남은 것이 있어도 사라진다. 전부터 쓰던 사람은 가장 오래된 기록 때부터, LMS 연결 전이면 지금부터
+{
+  const D = 86400000, now = Date.parse('2026-12-24T00:00:00Z'), lms = { courses: [{ id: '1' }] }, todos = [{ createdAt: now - 100 * D }];
+  assert.equal(O.visible({ onboarding: { since: now - 13 * D } }, now), true); assert.equal(O.visible({ onboarding: { since: now - 14 * D } }, now), false);
+  assert.equal(O.since({ lms, todos }, now), now - 100 * D); assert.equal(O.since({ lms, todos: [], focusSessions: [{ start: new Date(now - 20 * D).toISOString() }] }, now), now - 20 * D);
+  assert.equal(O.since({ todos }, now), now); assert.equal(O.since({ lms }, now), now);
+}
 console.log('PASS: 첫 실행 안내 — LMS·시간표·할 일·집중·동아리, 실제로 하면 체크, 다 하거나 닫으면 사라짐');

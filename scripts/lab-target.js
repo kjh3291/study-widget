@@ -8,8 +8,11 @@ const { execFileSync } = require('node:child_process');
 const URL = process.env.STUDECK_TEST_SERVER || 'http://100.96.247.43:8444';
 if (/:8443\b|ts\.net/.test(URL)) { console.error('운영 서버에는 실행하지 않습니다.'); process.exit(1); }
 const WS = URL.replace(/^http/, 'ws') + '/ws';
-const LOCAL = !!process.env.STUDECK_TEST_PSQL;
+//   STUDECK_TEST_SQL_URL=http://127.0.0.1:18644     psql도 없을 때: {"text": 쿼리}를 POST하면 psql -At 모양으로 답하는 주소
+const SQL_URL = process.env.STUDECK_TEST_SQL_URL;
+const LOCAL = !!process.env.STUDECK_TEST_PSQL || !!SQL_URL;
 function sql(q) {
+  if (SQL_URL) return execFileSync('curl', ['-sf', '-X', 'POST', '--data-binary', '@-', SQL_URL], { input: JSON.stringify({ text: q }) }).toString().trim();
   if (LOCAL) return execFileSync('psql', [process.env.STUDECK_TEST_PSQL, '-At', '-c', q]).toString().trim();
   return execFileSync('ssh', ['kimti4', `cd ~/studeck/lab/server && docker compose exec -T db psql -U studeck -d studeck -At -c "${q}"`]).toString().trim();
 }

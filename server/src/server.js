@@ -101,6 +101,8 @@ async function pull(userId, since) {
   };
 }
 
+const HISTORY_BIG = 8 * 1024;   // 이보다 큰 항목은 변경 기록을 하루 하나로
+
 const cursorOf = (q) => Math.max(0, Number.parseInt(q, 10) || 0);
 
 app.get('/sync', { preHandler: authenticate }, async (req) => pull(req.user.id, cursorOf(req.query.since)));
@@ -119,11 +121,15 @@ app.post('/sync', { preHandler: authenticate }, async (req, reply) => {
     await client.query('BEGIN');
     for (const c of changes) {
       const key = [req.user.id, c.kind, c.id], data = c.deleted ? null : JSON.stringify(c.data ?? null), at = Math.trunc(c.updatedAt);
-      // 모든 변경을 기록한다: 덮어써지는 이전 값(또는 더 오래된 늦은 도착분)을 items_history에 남긴다.
+      // 변경을 기록한다: 덮어써지는 이전 값(또는 더 오래된 늦은 도착분)을 items_history에 남긴다.
+      // 집중 기록처럼 큰 항목은 저장할 때마다 통째로 쌓이면 용량이 빨리 차므로 하루에 하나만. 단, 내용이 줄어드는 저장·삭제는 항상 남긴다(실수로 지운 것 되돌리기).
       await client.query(
         `INSERT INTO items_history (user_id, kind, id, data, updated_at, deleted)
          SELECT user_id, kind, id, data, updated_at, deleted FROM items
-         WHERE user_id = $1 AND kind = $2 AND id = $3 AND updated_at < $4`, [...key, at]);
+         WHERE user_id = $1 AND kind = $2 AND id = $3 AND updated_at < $4
+           AND (length(data::text) <= $5 OR $6::boolean OR length(data::text) > length($7::jsonb::text)
+             OR NOT EXISTS (SELECT 1 FROM items_history h WHERE h.user_id = $1 AND h.kind = $2 AND h.id = $3 AND h.recorded_at > now() - interval '1 day'))`,
+        [...key, at, HISTORY_BIG, !!c.deleted, data]);
       const res = await client.query(
         `INSERT INTO items (user_id, kind, id, data, updated_at, deleted, rev)
          VALUES ($1, $2, $3, $4, $5, $6, nextval('item_rev'))

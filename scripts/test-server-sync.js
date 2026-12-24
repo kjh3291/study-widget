@@ -113,6 +113,20 @@ const PASS = m => console.log('PASS: ' + m);
   assert.equal(res.changes.length, 0);
   PASS('다른 계정에서는 내 항목이 보이지 않음');
 
+  // 8. 큰 항목(집중 기록)의 변경 기록은 하루 하나만. 내용이 줄어드는 저장·삭제와 작은 항목은 항상 남긴다
+  let at = Date.now();
+  const post = (c) => fetch(URL + '/sync', { method: 'POST', headers: { authorization: 'Bearer ' + ol.json.token, 'content-type': 'application/json' }, body: JSON.stringify({ since: 0, changes: [{ updatedAt: ++at, ...c }] }) }).then(x => { assert.equal(x.status, 200); return x.json(); });
+  const focus = (n) => ({ kind: 'setting', id: 'focus', data: { v: { sessions: Array.from({ length: n }, (_, i) => ({ date: '2026-12-01', seconds: 3000, subject: '과목 ' + i, start: '2026-12-01T01:00:00.000Z' })) } } });
+  const hist = (id) => Number(LAB.sql(`SELECT count(*) FROM items_history h JOIN users u ON u.id = h.user_id WHERE u.username = '${other}' AND h.id = '${id}'`));
+  for (let n = 200; n < 210; n++) await post(focus(n));
+  assert.equal(hist('focus'), 1, '늘어나는 저장 10번 → 기록 1개');
+  await post(focus(3)); assert.equal(hist('focus'), 2, '줄어드는 저장은 이전 값을 남김');
+  assert.equal(Number(LAB.sql(`SELECT max(jsonb_array_length(h.data->'v'->'sessions')) FROM items_history h JOIN users u ON u.id = h.user_id WHERE u.username = '${other}' AND h.id = 'focus'`)), 209);
+  await post(focus(300)); await post({ kind: 'setting', id: 'focus', deleted: true }); assert.equal(hist('focus'), 4, '작은 이전 값·삭제도 남김');
+  for (let i = 0; i < 4; i++) await post({ kind: 'todo', id: 'h1', data: { o: 0, v: { id: 'h1', text: '글 ' + i } } });
+  assert.equal(hist('h1'), 3);
+  PASS('큰 항목의 변경 기록은 하루 하나, 줄어드는 저장·삭제·작은 항목은 모두 기록');
+
   console.log('ALL PASS (' + username + ')');
 })().catch(e => { console.error('FAIL:', e.message); process.exitCode = 1; })
   .finally(() => fs.rmSync(tmp, { recursive: true, force: true }));

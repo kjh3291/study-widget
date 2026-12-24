@@ -113,7 +113,7 @@
           minutes: Math.round(d.sec / 60), rest: first ? Math.round(T.restSec) : 0, task: T.task || '', subject: T.subject });
         first = false;
       }
-      if (state.focus.sessions.length > 4000) state.focus.sessions = state.focus.sessions.slice(-3000);
+      trimFocusSessions();
       persist({ focus: state.focus });
     }
     T = null; save(); report();
