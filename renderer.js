@@ -514,14 +514,7 @@ function ddayBadge(dateStr, done, timeStr) {
   }
   return { label: `D-${days}`, cls: days <= 3 ? 'soon' : '' };
 }
-// 한국 공휴일 (고정 + 음력/대체 2025~2027)
-const FIXED_HOLIDAYS = { '01-01': '신정', '03-01': '삼일절', '05-05': '어린이날', '06-06': '현충일', '08-15': '광복절', '10-03': '개천절', '10-09': '한글날', '12-25': '크리스마스' };
-const LUNAR_HOLIDAYS = {
-  '2025-01-28': '설날', '2025-01-29': '설날', '2025-01-30': '설날', '2025-05-05': '부처님오신날', '2025-05-06': '대체공휴일', '2025-10-06': '추석', '2025-10-07': '추석', '2025-10-08': '추석',
-  '2026-02-16': '설날', '2026-02-17': '설날', '2026-02-18': '설날', '2026-05-24': '부처님오신날', '2026-05-25': '대체공휴일', '2026-09-24': '추석', '2026-09-25': '추석', '2026-09-26': '추석',
-  '2027-02-06': '설날', '2027-02-07': '설날', '2027-02-08': '설날', '2027-02-09': '설날', '2027-05-13': '부처님오신날', '2027-09-14': '추석', '2027-09-15': '추석', '2027-09-16': '추석',
-};
-function holidayName(ds) { return LUNAR_HOLIDAYS[ds] || FIXED_HOLIDAYS[ds.slice(5)] || null; }
+function holidayName(ds) { return window.Holidays ? Holidays.name(ds) : null; }   // 한국 공휴일·대체공휴일(holidays.js)
 function dueLabel(dateStr) {
   const d = daysUntil(dateStr);
   if (d === 0) return '오늘';
@@ -674,6 +667,17 @@ function rolloverOverdue() {
   return changed;
 }
 
+// 일주일 동안 손대지 않은 [공지] 할 일은 '넘긴 할 일'로 옮긴다(지우지 않음 — 되돌리면 다시 옮기지 않는다)
+function tidyNoticeTodos() {
+  const today = todayStr();
+  const old = state.todos.filter((t) => TodoDates.staleNotice(t, today, (ms) => fmtD(new Date(ms))));
+  if (!old.length) return 0;
+  old.forEach((t) => { t.skipped = true; t.autoSkipped = true; t.doneAt = Date.now(); });
+  saveTodos();
+  showToast(`일주일 지난 공지 ${old.length}개를 할 일에서 넘겼어요`, '실행 취소', () => { old.forEach(({ id }) => { const t = state.todos.find((x) => x.id === id); if (t) { t.skipped = false; t.doneAt = null; } }); rolloverOverdue(); saveTodos(); rerenderTodoAreas(); renderSummary(); });
+  return old.length;
+}
+
 // 할 일 행(2차 디자인): 체크 + 제목(두 줄) + 별 / 둘째 줄 과목·마감·LMS / 마우스·포커스 때 하위 추가·집중·삭제
 function todoRow(it, showSubj) {
   const b = ddayBadge(it.due, it.done, it.time);
@@ -795,7 +799,7 @@ function openRepeatPopover(anchor) {
 // 반복 할 일을 완료하면 다음 회차가 생긴다. 완료를 취소할 때 그 회차가 아직 손대지 않은 그대로면 함께 지운다(중복 방지)
 function removeSpawnedRepeat(t) {
   if (!t.repeat || !t.doneAt) return null;
-  const nextDue = addDaysStr(t.due || todayStr(), t.repeat === 'weekly' ? 7 : 1);
+  const nextDue = t.nextDue || addDaysStr(t.due || todayStr(), t.repeat === 'weekly' ? 7 : 1);   // nextDue: 완료할 때 만든 회차의 날짜
   const twin = state.todos.find((x) => x.id !== t.id && !x.done && x.repeat === t.repeat && x.text === t.text && (x.subject || null) === (t.subject || null)
     && x.due === nextDue && (x.createdAt || 0) >= t.doneAt - 1000 && !(x.subs || []).some((s) => s.done));
   if (twin) state.todos = state.todos.filter((x) => x !== twin);
@@ -805,11 +809,12 @@ function toggleTodo(id, checked) {
   const t = state.todos.find((x) => x.id === id);
   if (!t) return;
   if (!checked && t.done) removeSpawnedRepeat(t);
+  if (checked && t.repeat) t.repeatDue = TodoDates.anchor(t, todayStr());   // 완료를 취소해도 원래 요일을 잃지 않게
   t.done = checked; t.doneAt = checked ? Date.now() : null;
   if (checked) delete t.origDue;  // 완료본엔 밀림 마커 불필요
   let spawnedId = null;
   if (checked && t.repeat) {
-    const nextDue = addDaysStr(t.due || todayStr(), t.repeat === 'weekly' ? 7 : 1);
+    const nextDue = t.nextDue = TodoDates.nextRepeat(t, todayStr());
     spawnedId = uid();
     state.todos.push({ id: spawnedId, text: t.text, subject: t.subject, due: nextDue, done: false, doneAt: null, createdAt: Date.now(), repeat: t.repeat, subs: (t.subs || []).map((s) => ({ text: s.text, done: false })) });
   }
@@ -1462,7 +1467,7 @@ function reviewData() {
   const attendance = {};
   if (attStartMonday()) for (const c of attSubjects()) {
     const list = [];
-    for (let w = 1; w <= ATT_WEEKS; w++) { const cs = classStartDateTime(c, w); if (cs && cs.getTime() <= Date.now()) { const v = effectiveAtt(c, w); if (v) list.push(v); } }
+    for (let w = 1; w <= ATT_WEEKS; w++) { const cs = classStartDateTime(c, w); if (cs ? cs.getTime() <= Date.now() : (state.attendance.overrides[c] || {})[w] !== undefined) { const v = effectiveAtt(c, w); if (v) list.push(v); } }
     attendance[c] = list;
   }
   return { todos: state.todos, lms, lmsDone, sessions: (state.focus && state.focus.sessions) || [], courses: state.timetableSubjects || [], attendance, events: state.events || [] };
@@ -1605,14 +1610,16 @@ function subjectDays(subj) {
   if (!s) return [];
   return [...new Set((s.times || []).map((t) => t.day))].sort((a, b) => a - b);
 }
-// 그 주차의 첫 수업(가장 이른 요일·교시)의 시작 시각까지 반영한 Date
+// 그 주차의 첫 수업(가장 이른 요일·교시)의 시작 시각까지 반영한 Date. 공휴일은 건너뛰고, 그 주 수업이 모두 공휴일이면 null
 function classStartDateTime(subj, week) {
   const mon = attStartMonday(); if (!mon) return null;
   const s = (state.timetableFull || []).find((x) => x.name === subj);
   if (!s || !s.times || !s.times.length) return null;
-  const ft = s.times.slice().sort((a, b) => a.day - b.day || a.start - b.start)[0];
+  const dayOf = (t) => { const x = new Date(mon); x.setDate(x.getDate() + (week - 1) * 7 + Number(t.day)); return x; };
+  const ft = s.times.slice().sort((a, b) => a.day - b.day || a.start - b.start).find((t) => !holidayName(fmtD(dayOf(t))));
+  if (!ft) return null;
   const d = new Date(mon);
-  d.setDate(d.getDate() + (week - 1) * 7 + ft.day);
+  d.setDate(d.getDate() + (week - 1) * 7 + Number(ft.day));
   d.setHours(0, 0, 0, 0);
   d.setMinutes(toMin(ft.start)); // 자정 기준 분 → 실제 수업 시작 시각
   return d;
@@ -1668,7 +1675,7 @@ function renderAttendance() {
       const stt = effectiveAtt(subj, w);
       if (stt === '결석') absent++;
       const inf = Attendance.info(stt);
-      cells += `<td><div class="att-cell ${inf ? inf.cls : ''}" data-subj="${escapeHtml(subj)}" data-week="${w}" title="${w}주차 ${inf ? inf.label : '수업 전'} · 누르면 바꾸기, 우클릭하면 출석 인정(공결·병결)">${inf ? inf.short : ''}</div></td>`;
+      cells += `<td><div class="att-cell ${inf ? inf.cls : ''}" data-subj="${escapeHtml(subj)}" data-week="${w}" title="${w}주차 ${inf ? inf.label : classStartDateTime(subj, w) ? '수업 전' : '공휴일'} · 누르면 바꾸기, 우클릭하면 출석 인정(공결·병결)">${inf ? inf.short : ''}</div></td>`;
     }
     rows += `<tr><td class="att-name" title="${escapeHtml(subj)}">${escapeHtml(subj)}</td>${cells}<td class="att-sum ${absent >= 3 ? 'warn' : ''}">${absent}</td></tr>`;
   });
@@ -1698,8 +1705,8 @@ function checkNotifications() {
       window.api.notify('일정 알림', `${ev.title} — ${d === 0 ? '오늘' : 'D-' + d}`); markFired(key);
     }
   });
-  // 수업 시작 10분 전 알림(시간표 기준, 학기 중에만 — 개강일을 안 넣었어도 방학에는 알리지 않는다)
-  if (state.notifyPrefs.classAlerts !== false && window.FreeTime && (!window.Semester || Semester.inSession(semesterState(), today))) {
+  // 수업 시작 10분 전 알림(시간표 기준, 학기 중에만 — 공휴일과 방학(개강일을 안 넣었어도)에는 알리지 않는다)
+  if (state.notifyPrefs.classAlerts !== false && window.FreeTime && !holidayName(today) && (!window.Semester || Semester.inSession(semesterState(), today))) {
     window.FreeTime.upcomingClasses(state.timetableFull, Date.now(), 10).forEach((c) => {
       if (fired(c.key)) return;
       window.api.notify(`${c.inMin}분 뒤 수업`, `${c.name}${c.place ? ' · ' + c.place : ''}`); markFired(c.key);
@@ -1707,11 +1714,11 @@ function checkNotifications() {
   }
   if (state.notifyPrefs.deadlineAlerts === false) return;
   activeItems().filter((i) => !i.done && i.due).forEach((it) => {
-    const d = daysUntil(it.due);
+    const when = TodoDates.remind(it, today);   // 마감 당일과 다음 날만. 그 뒤엔 아침 요약의 개수로만
     const key = `${it.kind}:${it.id}:${today}`;
-    if (d !== null && d <= 0 && !fired(key)) {
+    if (when && !fired(key)) {
       const where = it.subject ? `[${it.subject}] ` : '';
-      window.api.notify(it.kind === 'lms' ? '과제 마감' : '할 일 마감', `${where}${it.text} — ${d === 0 ? '오늘 마감' : '기한 지남'}`);
+      window.api.notify(it.kind === 'lms' ? '과제 마감' : '할 일 마감', `${where}${it.text} — ${when === 'today' ? '오늘 마감' : '기한 지남'}`);
       markFired(key);
     }
   });
@@ -1733,7 +1740,7 @@ function tick() {
   checkNotifications();
   const changed = todayStr() !== lastTickDate;
   lastTickDate = todayStr();
-  if (changed) rolloverOverdue();  // 자정 넘겨 켜둔 경우 지난 할 일 이월
+  if (changed) { rolloverOverdue(); tidyNoticeTodos(); }  // 자정 넘겨 켜둔 경우 지난 할 일 이월
   if (currentTab === 'todos' || currentTab === 'lms') reRenderDynamic();
   else if (changed && (currentTab === 'schedule' || currentTab === 'stats')) reRenderDynamic();
   renderSummary();
@@ -2067,6 +2074,7 @@ function deferTodo(id, dateStr) {
   const t = state.todos.find((v) => v.id === id); if (!t || !dateStr) return;
   // 현재 마감보다 '더 뒤로' 옮길 때만 미룸 횟수 증가(앞으로 당기면 유지)
   if (t.due && dateStr > t.due) t.deferCount = (t.deferCount || 0) + 1;
+  if (t.repeat) t.repeatDue = TodoDates.anchor(t, todayStr());   // 이번 회차만 미루고 반복 요일은 그대로
   delete t.origDue; // '밀림'(자동 기한초과)과 구분
   t.due = dateStr; saveTodos(); rerenderTodoAreas();
 }
@@ -2989,6 +2997,7 @@ if (IS_LAB) {
   try { $('inp-autostart').checked = await window.api.getAutoStart(); } catch (e) {}
   state.todoDraft = { due: todayStr(), subject: null, repeat: null };
   rolloverOverdue();  // 실행 시 지난 미완료 할 일을 오늘로 이월
+  tidyNoticeTodos();
   renderSummary();
   updateClock();
   setInterval(updateClock, 1000);  // 헤더 시계(초 단위)

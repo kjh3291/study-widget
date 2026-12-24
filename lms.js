@@ -365,7 +365,10 @@ function parseKDate(s) {
   else {
     var m2 = t.match(/(\d{1,2})월\s*(\d{1,2})일/);
     if (!m2) return null;
-    y = new Date().getFullYear(); mo = +m2[1]; d = +m2[2];
+    mo = +m2[1]; d = +m2[2];
+    // 연도가 없으면 오늘과 가장 가까운 해(12월에 본 '1월 5일'은 내년, 1월에 본 '12월 30일'은 작년)
+    var now = new Date(), half = 183 * 86400000, gap = new Date(now.getFullYear(), mo - 1, d) - now;
+    y = now.getFullYear() + (gap < -half ? 1 : gap > half ? -1 : 0);
   }
   if (!mo || !d) return null;
   var mm = String(mo).padStart(2, '0');
